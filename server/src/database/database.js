@@ -13,7 +13,16 @@ if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
 }
 
-const dbPath = path.join(dataDir, 'dragon-one.sqlite');
+const dbPath = process.env.DRAGON_ONE_DB_PATH
+    ? path.resolve(process.env.DRAGON_ONE_DB_PATH)
+    : path.join(dataDir, 'dragon-one.sqlite');
+
+const dbDir = path.dirname(dbPath);
+
+if (!fs.existsSync(dbDir)) {
+    fs.mkdirSync(dbDir, { recursive: true });
+}
+
 const db = new DatabaseSync(dbPath);
 
 db.exec('PRAGMA foreign_keys = ON;');
@@ -369,6 +378,20 @@ db.prepare(`
     (setting_key, setting_value)
     VALUES (?, ?)
 `).run('game_name', 'Dragon One');
+
+// ======================================
+// RECEITAS INICIAIS DE REPRODUÇÃO
+// ======================================
+
+const seedBreedingRecipes = require('./seedBreedingRecipes');
+
+const receitasIniciais = seedBreedingRecipes(db);
+
+console.log(
+    `Receitas de reprodução verificadas: ` +
+    `${receitasIniciais.created} criada(s), ` +
+    `${receitasIniciais.existing} já existente(s).`
+);
 
 console.log('Banco de dados Dragon One conectado!');
 console.log('Tabelas verificadas e dragões iniciais cadastrados.');
