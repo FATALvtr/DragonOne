@@ -44,7 +44,8 @@ SELECT
     d.base_power,
     pd.level,
     pd.experience,
-    pd.obtained_at
+    pd.obtained_at,
+    pd.habitat_id
 FROM player_dragons pd
 INNER JOIN dragons d ON d.id = pd.dragon_id
 WHERE pd.player_id = ?

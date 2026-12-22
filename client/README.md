@@ -25,6 +25,24 @@ In the output, you'll find options to open the app in a
 
 You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
 
+## Configuração da API
+
+Por padrão, o app resolve o endereço da API automaticamente:
+
+- Web e simulador iOS: `http://localhost:3000/api`
+- Emulador Android: `http://10.0.2.2:3000/api`
+- Android físico e iOS físico na mesma rede: usa o host do servidor de desenvolvimento do Expo (`hostUri`), por exemplo `http://192.168.0.10:3000/api`
+
+O backend escuta em `0.0.0.0:3000` (`PORT` padrão `3000`), então dispositivos na mesma rede podem acessá-lo pelo IP LAN da máquina. Descubra o IP LAN com `ipconfig` (Windows, campo IPv4), `hostname -I` ou `ip addr` (Linux) ou `ipconfig getifaddr en0` (macOS), e libere a porta `3000` no firewall se necessário.
+
+Para sobrescrever o endereço (por exemplo, em dispositivo físico com modo tunnel, porta diferente ou servidor remoto), crie `client/.env` — que é ignorado pelo Git — com a URL completa, incluindo `/api`:
+
+```bash
+EXPO_PUBLIC_API_URL=http://192.168.0.10:3000/api
+```
+
+Reinicie `npx expo start` após alterar o `.env`. O arquivo `client/.env.example` traz um modelo. Em modo tunnel do Expo, o túnel expõe apenas o Metro; informe `EXPO_PUBLIC_API_URL` explicitamente ou use um túnel/endereço público para o backend.
+
 ## Get a fresh project
 
 When you're ready, run:

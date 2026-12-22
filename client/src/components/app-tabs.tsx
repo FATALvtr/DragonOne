@@ -13,19 +13,23 @@ export default function AppTabs() {
       indicatorColor={colors.backgroundElement}
       labelStyle={{ selected: { color: colors.text } }}>
       <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
-          renderingMode="template"
-        />
+        <NativeTabs.Trigger.Label>Início</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="explore">
-        <NativeTabs.Trigger.Label>Explore</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
-          renderingMode="template"
-        />
+      <NativeTabs.Trigger name="island">
+        <NativeTabs.Trigger.Label>Ilha</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="sailboat.fill" md="sailing" />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="breeding">
+        <NativeTabs.Trigger.Label>Reprodução</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="heart.fill" md="favorite" />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="eggs">
+        <NativeTabs.Trigger.Label>Ovos</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="oval.fill" md="egg" />
       </NativeTabs.Trigger>
     </NativeTabs>
   );
