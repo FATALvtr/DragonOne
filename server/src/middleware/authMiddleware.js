@@ -1,5 +1,6 @@
 
 const jwt = require('jsonwebtoken');
+const db = require('../database/database');
 
 function autenticar(req, res, next) {
     try {
@@ -18,10 +19,11 @@ function autenticar(req, res, next) {
             process.env.JWT_SECRET
         );
 
-        req.usuario = {
-            id: dados.id,
-            role: dados.role
-        };
+        const jogador = db.prepare('SELECT id, role FROM players WHERE id = ?').get(dados.id);
+        if (!jogador) {
+            return res.status(401).json({ mensagem: 'Sessão inválida ou revogada.' });
+        }
+        req.usuario = { id: jogador.id, role: jogador.role };
 
         next();
 

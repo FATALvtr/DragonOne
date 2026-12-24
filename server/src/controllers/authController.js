@@ -68,6 +68,20 @@ const ilha = db.prepare(`
 
 const islandId = Number(ilha.lastInsertRowid);
 
+const world = db.prepare("SELECT id FROM worlds WHERE world_key = 'normal' AND availability = 'active'").get();
+if (!world) throw new Error('Mundo Normal ativo não configurado.');
+db.prepare(`
+    INSERT INTO player_world_progress(player_id, world_id, state, progress_json, unlocked_at)
+    VALUES(?, ?, 'active', '{}', CURRENT_TIMESTAMP)
+`).run(playerId, world.id);
+db.prepare(`
+    INSERT INTO world_islands(player_id, world_id, name, legacy_island_id)
+    VALUES(?, ?, 'Ilha Principal', ?)
+`).run(playerId, world.id, islandId);
+db.prepare(`INSERT INTO player_world_progress(player_id, world_id, state, progress_json)
+    SELECT ?, id, 'locked', '{}' FROM worlds WHERE availability='active' AND world_key<>'normal'
+    ON CONFLICT(player_id, world_id) DO NOTHING`).run(playerId);
+
 // Criar habitats iniciais
 const inserirHabitat = db.prepare(`
     INSERT INTO habitats (island_id, name, element, capacity)
@@ -86,6 +100,9 @@ const inserirRecurso = db.prepare(`
 inserirRecurso.run(playerId, 'ouro', 1000);
 inserirRecurso.run(playerId, 'comida', 500);
 inserirRecurso.run(playerId, 'gemas', 50);
+db.prepare(`INSERT INTO world_inventory(player_id,world_id,item_name,quantity)
+    SELECT ?, worlds.id, inventory.item_name, inventory.quantity FROM worlds CROSS JOIN inventory
+    WHERE worlds.world_key='normal' AND inventory.player_id=?`).run(playerId, playerId);
 
     db.exec('COMMIT');
 

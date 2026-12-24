@@ -27,6 +27,7 @@ export type OwnedDragon = {
   experience: number;
   obtained_at: string;
   habitat_id?: number | null;
+  world_habitat_id?: number | null;
 };
 
 export type MyDragonsResponse = {
@@ -74,6 +75,69 @@ export type IslandResponse = {
   island: Island;
   habitats: Habitat[];
 };
+
+export type WorldBuilding = {
+  id: number;
+  level: number;
+  state: 'constructing' | 'completed' | 'upgrading' | 'blocked';
+  position: Record<string, unknown>;
+  stateData: Record<string, unknown>;
+  building_key?: string;
+  category?: string;
+  config?: Record<string, unknown>;
+};
+
+export type WorldResponse = {
+  world: {
+    id: number;
+    world_key: string;
+    name: string;
+    availability: 'active' | 'locked' | 'temporarily_unavailable' | 'future';
+    player_state: 'active' | 'locked' | 'temporarily_unavailable' | 'future' | null;
+    config: Record<string, unknown>;
+    progress: Record<string, unknown> | null;
+  };
+  island: { id: number; name: string; level: number; layout_json: string; created_at: string } | null;
+  habitats: (Habitat & { building_id: number | null; building_key: string | null })[];
+  buildings: WorldBuilding[];
+  availableBuildings: { building_key: string; category: string; config: Record<string, unknown> }[];
+};
+export type PlayerWorldsResponse = {
+  worlds: { world_key: string; name: string; availability: string; player_state: string; progress_json: string | null; unlocked_at: string | null }[];
+};
+
+export type WorldBuildingMutationResponse = { building: WorldBuilding };
+export type CollectBuildingProductionResponse = { production: { buildingId: number; itemName: string; amount: number;
+  balance?: number; storageCap?: number; nextAt?: string } };
+
+export type AdminPermissionsResponse = { roles: string[]; permissions: Record<string, string[]> };
+export type AdminWorld = { id: number; world_key: string; name: string; availability: 'active' | 'locked' | 'temporarily_unavailable' | 'future'; config: Record<string, unknown> };
+export type AdminWorldsResponse = { worlds: AdminWorld[] };
+export type AdminBreedingRecipe = { id: number; recipe_key: string; parent1_dragon_id: number; parent2_dragon_id: number;
+  breeding_seconds: number; incubation_seconds: number; enabled: number; updated_at: string;
+  results: { dragonId: number; weight: number; enabled: number }[] };
+export type AdminBreedingRecipesResponse = { recipes: AdminBreedingRecipe[] };
+export type AdminEvolutionRule = { id: number; rule_key: string; input_dragon_id: number; output_dragon_id: number;
+  min_level: number; min_experience: number; result_level: number; result_experience: number;
+  cost: Record<string, number>; requirements: Record<string, unknown>; enabled: number; updated_at: string };
+export type AdminEvolutionRulesResponse = { rules: AdminEvolutionRule[] };
+export type EvolutionOption = { ownershipId: number; inputDragonId: number; inputName: string; outputDragonId: number;
+  outputName: string; ruleKey: string; minLevel: number; minExperience: number; resultLevel: number;
+  resultExperience: number; cost: Record<string, number>; requirements: Record<string, unknown>;
+  eligible: boolean; missing: string[]; missingResources: string[]; missingBuildings: string[] };
+export type EvolutionOptionsResponse = { worldKey: string; evolutions: EvolutionOption[] };
+export type WorldBuildingCatalogResponse = {
+  buildings: { id: number; building_key: string; category: string; config: Record<string, unknown>; enabled: number; updated_at: string }[];
+};
+export type WorldDragonCatalogEntry = {
+  id: number; dragon_id: number; catalog_key: string; name: string; elements: string[];
+  rarity: string; class_key: string | null; description: string | null;
+  appearance: Record<string, unknown> | null; stats: Record<string, unknown>; enabled: number;
+  updated_at: string;
+};
+export type WorldDragonCatalogResponse = { dragons: WorldDragonCatalogEntry[] };
+export type SaveWorldDragonInput = Omit<WorldDragonCatalogEntry, 'id' | 'dragon_id' | 'updated_at' | 'enabled'> & { enabled: boolean };
+export type DragonEncyclopediaResponse = { worldKey: string; total: number; discovered: number; dragons: (WorldDragonCatalogEntry & { discovered: boolean })[] };
 
 export type AssignHabitatResponse =
   | {

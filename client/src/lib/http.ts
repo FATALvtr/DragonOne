@@ -1,11 +1,13 @@
 import { SessionStorageError } from './session-storage-error.ts';
+import { OfflineQueuedError } from './offline-queued-error.ts';
 
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export type HttpRequest = {
   method?: HttpMethod;
   body?: unknown;
   token?: string | null;
+  idempotencyKey?: string;
 };
 
 export type HttpResponseLike = {
@@ -55,7 +57,7 @@ export function getRequestErrorMessage(
   error: unknown,
   fallback = 'Não foi possível concluir a operação.',
 ): string {
-  if (error instanceof ApiError || error instanceof SessionStorageError) {
+  if (error instanceof ApiError || error instanceof SessionStorageError || error instanceof OfflineQueuedError) {
     return error.message;
   }
 
@@ -80,6 +82,9 @@ export async function requestJson<T>(
 
   if (request.token) {
     headers.Authorization = `Bearer ${request.token}`;
+  }
+  if (request.idempotencyKey) {
+    headers['Idempotency-Key'] = request.idempotencyKey;
   }
 
   let response: HttpResponseLike;

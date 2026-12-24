@@ -33,6 +33,7 @@ assert.ok(
 
 let server;
 let baseUrl;
+let requestKeySequence = 0;
 let alice;
 let bob;
 
@@ -42,6 +43,9 @@ async function api(pathname, options = {}) {
 
     if (token) {
         headers.Authorization = `Bearer ${token}`;
+    }
+    if (token && ['POST', 'PATCH', 'DELETE'].includes(method)) {
+        headers['Idempotency-Key'] = `player-test-${++requestKeySequence}`;
     }
 
     const fetchOptions = { method, headers };

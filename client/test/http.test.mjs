@@ -65,6 +65,16 @@ test('POST com corpo e token envia JSON e Authorization', async () => {
   assert.equal(calls[0].init.body, JSON.stringify({ email: 'a@b.com', senha: 'segredo' }));
 });
 
+test('envia a chave de idempotência sem alterar os demais headers', async () => {
+  const { fetchImpl, calls } = createFetch(respond({ body: { ok: true } }));
+  await requestJson(fetchImpl, 'http://api.test/api/mutation', {
+    method: 'POST',
+    token: 'jwt-token',
+    idempotencyKey: 'operation-123',
+  });
+  assert.equal(calls[0].init.headers['Idempotency-Key'], 'operation-123');
+});
+
 test('resposta 200 com corpo vazio retorna null', async () => {
   const { fetchImpl } = createFetch(respond({ body: '   ' }));
   assert.equal(await requestJson(fetchImpl, 'http://api.test/api/vazio'), null);

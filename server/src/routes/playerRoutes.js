@@ -4,6 +4,33 @@ const router = express.Router();
 
 const db = require('../database/database');
 const autenticar = require('../middleware/authMiddleware');
+const idempotency = require('../middleware/idempotency');
+const { validatePathIds } = require('../validation/requestValidation');
+const { EvolutionError, listEvolutions, evolveDragon } = require('../services/dragonEvolutionService');
+
+router.get('/evolutions', autenticar, (req, res) => {
+    const worldKey = typeof req.query.worldKey === 'string' ? req.query.worldKey : 'normal';
+    try { return res.json({ worldKey, evolutions: listEvolutions(req.usuario.id, worldKey) }); }
+    catch (error) {
+        if (error instanceof EvolutionError) return res.status(error.status).json({ code: error.code, mensagem: error.message });
+        throw error;
+    }
+});
+
+router.post('/my-dragons/:ownershipId/evolve', autenticar, validatePathIds('ownershipId'), idempotency, (req, res) => {
+    const ownershipId = Number(req.params.ownershipId);
+    const { worldKey = 'normal', ruleKey } = req.body ?? {};
+    if (typeof worldKey !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/.test(worldKey) ||
+        typeof ruleKey !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/.test(ruleKey))
+        return res.status(400).json({ mensagem: 'Mundo e regra de evolução válidos são obrigatórios.' });
+    try { return res.json({ mensagem: 'Evolução concluída.', evolution: evolveDragon({
+        playerId: req.usuario.id, worldKey, ownershipId, ruleKey,
+    }) }); }
+    catch (error) {
+        if (error instanceof EvolutionError) return res.status(error.status).json({ code: error.code, mensagem: error.message });
+        return res.status(500).json({ mensagem: 'Erro interno ao evoluir dragão.' });
+    }
+});
 
 // CONSULTAR PERFIL
 router.get('/me', autenticar, (req, res) => {
@@ -27,40 +54,52 @@ router.get('/me', autenticar, (req, res) => {
 
 // CONSULTAR COLEÇÃO
 router.get('/my-dragons', autenticar, (req, res) => {
+    const worldKey = typeof req.query.worldKey === 'string' ? req.query.worldKey : 'normal';
+    const world = db.prepare(`SELECT w.id FROM worlds w
+        JOIN player_world_progress pwp ON pwp.world_id=w.id AND pwp.player_id=? AND pwp.state='active'
+        WHERE w.world_key=? AND w.availability='active'`).get(req.usuario.id, worldKey);
+    if (!world) return res.status(404).json({ mensagem: 'Mundo ativo não encontrado.' });
     const dragons = db.prepare(`
         
 SELECT
     pd.id AS ownership_id,
     d.id AS dragon_id,
-    d.name,
+    COALESCE(c.name, d.name) AS name,
     d.element AS primary_element,
     (
         SELECT GROUP_CONCAT(de.element, ', ')
         FROM dragon_elements de
         WHERE de.dragon_id = d.id
     ) AS elements,
-    d.rarity,
-    d.description,
+    COALESCE(c.rarity, d.rarity) AS rarity,
+    COALESCE(c.description, d.description) AS description,
+    c.catalog_key,
+    c.class_key,
+    c.appearance_json,
+    c.stats_json,
     d.base_power,
     pd.level,
     pd.experience,
     pd.obtained_at,
-    pd.habitat_id
+    pd.habitat_id,
+    pd.world_habitat_id
 FROM player_dragons pd
 INNER JOIN dragons d ON d.id = pd.dragon_id
-WHERE pd.player_id = ?
+LEFT JOIN world_dragon_catalog c ON c.id=pd.world_catalog_id AND c.world_id=pd.world_id
+WHERE pd.player_id = ? AND pd.world_id = ?
 ORDER BY pd.id ASC
 
-    `).all(req.usuario.id);
+    `).all(req.usuario.id, world.id);
 
     res.json({
+        worldKey,
         total: dragons.length,
         dragons
     });
 });
 
 // TREINAR DRAGÃO
-router.post('/my-dragons/:ownershipId/train', autenticar, (req, res) => {
+router.post('/my-dragons/:ownershipId/train', autenticar, validatePathIds('ownershipId'), idempotency, (req, res) => {
     const ownershipId = Number(req.params.ownershipId);
 
     if (!Number.isSafeInteger(ownershipId) || ownershipId <= 0) {
@@ -107,11 +146,16 @@ router.post('/my-dragons/:ownershipId/train', autenticar, (req, res) => {
 
 // CONSULTAR RECURSOS
 router.get('/resources', autenticar, (req, res) => {
+    const worldKey = typeof req.query.worldKey === 'string' ? req.query.worldKey : 'normal';
+    const world = db.prepare(`SELECT w.id FROM worlds w JOIN player_world_progress pwp
+        ON pwp.world_id=w.id AND pwp.player_id=? AND pwp.state='active'
+        WHERE w.world_key=? AND w.availability='active'`).get(req.usuario.id, worldKey);
+    if (!world) return res.status(404).json({ mensagem: 'Mundo ativo não encontrado.' });
     const resources = db.prepare(`
         SELECT item_name, quantity
-        FROM inventory
-        WHERE player_id = ?
-    `).all(req.usuario.id);
+        FROM world_inventory
+        WHERE player_id = ? AND world_id=?
+    `).all(req.usuario.id, world.id);
 
     const saldo = {
         ouro: 0,
@@ -125,12 +169,13 @@ router.get('/resources', autenticar, (req, res) => {
 
     res.json({
         mensagem: 'Recursos carregados com sucesso!',
+        worldKey,
         resources: saldo
     });
 });
 
 // ALIMENTAR DRAGÃO
-router.post('/my-dragons/:ownershipId/feed', autenticar, (req, res) => {
+router.post('/my-dragons/:ownershipId/feed', autenticar, validatePathIds('ownershipId'), idempotency, (req, res) => {
     const ownershipId = Number(req.params.ownershipId);
 
     if (!Number.isSafeInteger(ownershipId) || ownershipId <= 0) {
@@ -143,10 +188,12 @@ router.post('/my-dragons/:ownershipId/feed', autenticar, (req, res) => {
         db.exec('BEGIN IMMEDIATE');
 
         const dragon = db.prepare(`
-            SELECT pd.id, pd.level, pd.experience,
+            SELECT pd.id, pd.level, pd.experience, pd.world_id,
                    d.name, d.base_power
             FROM player_dragons pd
             INNER JOIN dragons d ON d.id = pd.dragon_id
+            INNER JOIN worlds w ON w.id=pd.world_id AND w.availability='active'
+            INNER JOIN player_world_progress pwp ON pwp.world_id=w.id AND pwp.player_id=pd.player_id AND pwp.state='active'
             WHERE pd.id = ? AND pd.player_id = ?
         `).get(ownershipId, req.usuario.id);
 
@@ -159,12 +206,12 @@ router.post('/my-dragons/:ownershipId/feed', autenticar, (req, res) => {
         }
 
         const resultado = db.prepare(`
-            UPDATE inventory
-            SET quantity = quantity - 20
-            WHERE player_id = ?
+            UPDATE world_inventory
+            SET quantity = quantity - 20, updated_at=CURRENT_TIMESTAMP
+            WHERE player_id = ? AND world_id = ?
               AND item_name = 'comida'
               AND quantity >= 20
-        `).run(req.usuario.id);
+        `).run(req.usuario.id, dragon.world_id);
 
         if (resultado.changes !== 1) {
             db.exec('ROLLBACK');
@@ -173,6 +220,11 @@ router.post('/my-dragons/:ownershipId/feed', autenticar, (req, res) => {
                 mensagem: 'Comida insuficiente.'
             });
         }
+
+        const food = db.prepare(`SELECT quantity FROM world_inventory
+            WHERE player_id=? AND world_id=? AND item_name='comida'`).get(req.usuario.id, dragon.world_id);
+        db.prepare(`INSERT INTO world_inventory_ledger(player_id,world_id,item_name,delta,balance_after,source_type,source_id)
+            VALUES(?,?,'comida',-20,?,'dragon.feed',?)`).run(req.usuario.id, dragon.world_id, food.quantity, String(ownershipId));
 
         const xpTotal = dragon.experience + 10;
         const novoNivel = dragon.level + Math.floor(xpTotal / 100);
@@ -193,9 +245,9 @@ router.post('/my-dragons/:ownershipId/feed', autenticar, (req, res) => {
 
         const comidaRestante = db.prepare(`
             SELECT quantity
-            FROM inventory
-            WHERE player_id = ? AND item_name = 'comida'
-        `).get(req.usuario.id);
+            FROM world_inventory
+            WHERE player_id = ? AND world_id=? AND item_name = 'comida'
+        `).get(req.usuario.id, dragon.world_id);
 
         res.json({
             mensagem: 'Dragão alimentado com sucesso!',
@@ -264,7 +316,7 @@ module.exports = router;
 
 
  // POSICIONAR OU TRANSFERIR DRAGÃO
-router.patch('/my-dragons/:ownershipId/habitat', autenticar, (req, res) => {
+router.patch('/my-dragons/:ownershipId/habitat', autenticar, validatePathIds('ownershipId'), idempotency, (req, res) => {
     const ownershipId = Number(req.params.ownershipId);
     const habitatId = req.body.habitatId;
 
@@ -305,7 +357,7 @@ router.patch('/my-dragons/:ownershipId/habitat', autenticar, (req, res) => {
         if (habitatId === null) {
             db.prepare(`
                 UPDATE player_dragons
-                SET habitat_id = NULL
+                SET habitat_id = NULL, world_habitat_id = NULL
                 WHERE id = ? AND player_id = ?
             `).run(ownershipId, req.usuario.id);
 
@@ -376,9 +428,11 @@ if (!compatibilidade) {
         // Posicionar dragão
         db.prepare(`
             UPDATE player_dragons
-            SET habitat_id = ?
+            SET habitat_id = ?, world_habitat_id = (
+                SELECT wh.id FROM world_habitats wh WHERE wh.legacy_habitat_id = ?
+            )
             WHERE id = ? AND player_id = ?
-        `).run(habitatId, ownershipId, req.usuario.id);
+        `).run(habitatId, habitatId, ownershipId, req.usuario.id);
 
         db.exec('COMMIT');
 

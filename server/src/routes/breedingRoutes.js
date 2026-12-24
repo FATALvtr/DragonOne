@@ -4,6 +4,15 @@ const router = express.Router();
 
 const db = require('../database/database');
 const autenticar = require('../middleware/authMiddleware');
+const idempotency = require('../middleware/idempotency');
+const { validatePathIds, validateBodyPositiveIntegers } = require('../validation/requestValidation');
+
+function getActiveWorld(playerId, worldKey = 'normal') {
+    if (typeof worldKey !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/.test(worldKey)) return null;
+    return db.prepare(`SELECT w.id,w.world_key FROM worlds w
+        JOIN player_world_progress pwp ON pwp.world_id=w.id AND pwp.player_id=? AND pwp.state='active'
+        WHERE w.world_key=? AND w.availability='active'`).get(playerId, worldKey) || null;
+}
 
 // ======================================
 // LISTAR REPRODUÇÕES DO JOGADOR
@@ -11,6 +20,8 @@ const autenticar = require('../middleware/authMiddleware');
 
 router.get('/', autenticar, (req, res) => {
     const playerId = req.usuario.id;
+    const world = getActiveWorld(playerId, req.query.worldKey ?? 'normal');
+    if (!world) return res.status(404).json({ mensagem: 'Mundo ativo não encontrado.' });
 
     try {
         const sessoes = db.prepare(`
@@ -30,19 +41,20 @@ router.get('/', autenticar, (req, res) => {
                     ELSE 0
                 END AS pronta
             FROM breeding_sessions bs
-            WHERE bs.player_id = ?
+            WHERE bs.player_id = ? AND bs.world_id = ?
             ORDER BY bs.id DESC
-        `).all(playerId);
+        `).all(playerId, world.id);
 
         const buscarPais = db.prepare(`
             SELECT
                 pd.id AS ownership_id,
                 pd.dragon_id,
-                d.name AS nome,
+                COALESCE(c.name,d.name) AS nome,
                 d.element AS elemento,
                 pd.level AS nivel
             FROM player_dragons pd
             JOIN dragons d ON d.id = pd.dragon_id
+            LEFT JOIN world_dragon_catalog c ON c.id=pd.world_catalog_id AND c.world_id=pd.world_id
             WHERE pd.id IN (?, ?)
             ORDER BY pd.id ASC
         `);
@@ -133,6 +145,8 @@ router.get('/', autenticar, (req, res) => {
 
 router.get('/eggs', autenticar, (req, res) => {
     const playerId = req.usuario.id;
+    const world = getActiveWorld(playerId, req.query.worldKey ?? 'normal');
+    if (!world) return res.status(404).json({ mensagem: 'Mundo ativo não encontrado.' });
 
     try {
         const ovos = db.prepare(`
@@ -161,15 +175,16 @@ router.get('/eggs', autenticar, (req, res) => {
                     )
                 END AS restante_segundos,
                 d.id AS dragon_id,
-                d.name AS nome,
+                COALESCE(c.name,d.name) AS nome,
                 d.element AS elemento,
                 d.rarity AS raridade
             FROM eggs e
             JOIN breeding_sessions bs ON bs.id = e.breeding_id
             JOIN dragons d ON d.id = e.dragon_id
-            WHERE bs.player_id = ?
+            LEFT JOIN world_dragon_catalog c ON c.world_id=bs.world_id AND c.dragon_id=e.dragon_id
+            WHERE bs.player_id = ? AND bs.world_id = ?
             ORDER BY e.id DESC
-        `).all(playerId);
+        `).all(playerId, world.id);
 
         const lista = ovos.map(ovo => ({
             id: ovo.id,
@@ -207,39 +222,33 @@ router.get('/eggs', autenticar, (req, res) => {
 // ======================================
 
 router.get('/recipes', autenticar, (req, res) => {
+    const world = getActiveWorld(req.usuario.id, req.query.worldKey ?? 'normal');
+    if (!world) return res.status(404).json({ mensagem: 'Mundo ativo não encontrado.' });
     try {
         const receitas = db.prepare(`
-            SELECT
-                br.id,
-                br.breeding_seconds,
-                br.incubation_seconds,
-                br.parent1_dragon_id,
-                d1.name AS parent1_nome,
-                d1.element AS parent1_elemento,
-                br.parent2_dragon_id,
-                d2.name AS parent2_nome,
-                d2.element AS parent2_elemento
-            FROM breeding_recipes br
-            JOIN dragons d1 ON d1.id = br.parent1_dragon_id
-            JOIN dragons d2 ON d2.id = br.parent2_dragon_id
-            WHERE EXISTS (
-                SELECT 1
-                FROM breeding_recipe_results brr
-                WHERE brr.recipe_id = br.id
-                AND brr.enabled = 1
-                AND brr.weight > 0
-            )
-            ORDER BY br.id ASC
-        `).all();
+            SELECT br.id, br.recipe_key, br.breeding_seconds, br.incubation_seconds,
+                br.parent1_dragon_id, c1.name AS parent1_nome, c1.elements_json AS parent1_elements_json,
+                br.parent2_dragon_id, c2.name AS parent2_nome, c2.elements_json AS parent2_elements_json
+            FROM world_breeding_recipes br
+            JOIN world_dragon_catalog c1 ON c1.dragon_id=br.parent1_dragon_id AND c1.world_id=br.world_id AND c1.enabled=1
+            JOIN world_dragon_catalog c2 ON c2.dragon_id=br.parent2_dragon_id AND c2.world_id=br.world_id AND c2.enabled=1
+            WHERE br.world_id=? AND br.enabled=1 AND EXISTS (
+                SELECT 1 FROM world_breeding_recipe_results brr
+                JOIN world_dragon_catalog child ON child.dragon_id=brr.offspring_dragon_id
+                    AND child.world_id=br.world_id AND child.enabled=1
+                WHERE brr.recipe_id=br.id AND brr.enabled=1 AND brr.weight>0
+            ) ORDER BY br.id
+        `).all(world.id);
 
         const buscarResultados = db.prepare(`
             SELECT
                 brr.offspring_dragon_id AS dragon_id,
-                d.name AS nome,
-                d.rarity AS raridade,
+                c.name AS nome,
+                c.rarity AS raridade,
                 brr.weight AS peso
-            FROM breeding_recipe_results brr
-            JOIN dragons d ON d.id = brr.offspring_dragon_id
+            FROM world_breeding_recipe_results brr
+            JOIN world_breeding_recipes br ON br.id=brr.recipe_id
+            JOIN world_dragon_catalog c ON c.dragon_id=brr.offspring_dragon_id AND c.world_id=br.world_id AND c.enabled=1
             WHERE brr.recipe_id = ?
             AND brr.enabled = 1
             AND brr.weight > 0
@@ -254,12 +263,12 @@ router.get('/recipes', autenticar, (req, res) => {
                 {
                     dragon_id: receita.parent1_dragon_id,
                     nome: receita.parent1_nome,
-                    elemento: receita.parent1_elemento
+                    elemento: JSON.parse(receita.parent1_elements_json).join(', ')
                 },
                 {
                     dragon_id: receita.parent2_dragon_id,
                     nome: receita.parent2_nome,
-                    elemento: receita.parent2_elemento
+                    elemento: JSON.parse(receita.parent2_elements_json).join(', ')
                 }
             ],
             resultados: buscarResultados.all(receita.id)
@@ -283,9 +292,11 @@ router.get('/recipes', autenticar, (req, res) => {
 // INICIAR REPRODUÇÃO
 // ======================================
 
-router.post('/start', autenticar, (req, res) => {
-    const { parent1Id, parent2Id } = req.body;
+router.post('/start', autenticar, validateBodyPositiveIntegers('parent1Id', 'parent2Id'), idempotency, (req, res) => {
+    const { parent1Id, parent2Id, worldKey = 'normal' } = req.body;
     const playerId = req.usuario.id;
+    const world = getActiveWorld(playerId, worldKey);
+    if (!world) return res.status(404).json({ mensagem: 'Mundo ativo não encontrado.' });
 
     if (
         !Number.isInteger(parent1Id) ||
@@ -311,13 +322,17 @@ router.post('/start', autenticar, (req, res) => {
                 pd.id,
                 pd.dragon_id,
                 pd.level,
+                pd.world_id,
                 d.name,
-                d.rarity
+                d.rarity,
+                c.enabled AS catalog_enabled
             FROM player_dragons pd
             JOIN dragons d ON d.id = pd.dragon_id
+            JOIN world_dragon_catalog c ON c.id=pd.world_catalog_id AND c.world_id=pd.world_id
             WHERE pd.player_id = ?
+            AND pd.world_id = ? AND c.enabled=1
             AND pd.id IN (?, ?)
-        `).all(playerId, parent1Id, parent2Id);
+        `).all(playerId, world.id, parent1Id, parent2Id);
 
         if (pais.length !== 2) {
             return res.status(404).json({
@@ -355,18 +370,13 @@ router.post('/start', autenticar, (req, res) => {
 
         // Buscar a receita, independentemente da ordem dos pais.
         const receita = db.prepare(`
-            SELECT *
-            FROM breeding_recipes
-            WHERE (
-                parent1_dragon_id = ?
-                AND parent2_dragon_id = ?
-            )
-            OR (
-                parent1_dragon_id = ?
-                AND parent2_dragon_id = ?
-            )
-            LIMIT 1
+            SELECT * FROM world_breeding_recipes
+            WHERE world_id=? AND enabled=1 AND (
+                (parent1_dragon_id=? AND parent2_dragon_id=?) OR
+                (parent1_dragon_id=? AND parent2_dragon_id=?)
+            ) ORDER BY id LIMIT 1
         `).get(
+            world.id,
             pais[0].dragon_id,
             pais[1].dragon_id,
             pais[1].dragon_id,
@@ -381,11 +391,13 @@ router.post('/start', autenticar, (req, res) => {
 
         // Verificar se existem resultados habilitados.
         const resultados = db.prepare(`
-            SELECT id
-            FROM breeding_recipe_results
-            WHERE recipe_id = ?
-            AND enabled = 1
-        `).all(receita.id);
+            SELECT offspring_dragon_id, weight
+            FROM world_breeding_recipe_results
+            WHERE recipe_id = ? AND enabled = 1 AND weight>0
+            AND EXISTS (SELECT 1 FROM world_dragon_catalog c
+                WHERE c.dragon_id=world_breeding_recipe_results.offspring_dragon_id
+                  AND c.world_id=? AND c.enabled=1)
+        `).all(receita.id, world.id);
 
         if (resultados.length === 0) {
             return res.status(400).json({
@@ -400,19 +412,29 @@ router.post('/start', autenticar, (req, res) => {
             const sessao = db.prepare(`
                 INSERT INTO breeding_sessions (
                     player_id,
+                    world_id,
                     parent1_id,
                     parent2_id,
+                    world_breeding_recipe_id,
+                    recipe_snapshot_json,
                     status,
                     finishes_at
                 )
                 VALUES (
-                    ?, ?, ?, 'breeding',
+                    ?, ?, ?, ?, ?, ?, 'breeding',
                     datetime('now', '+' || ? || ' seconds')
                 )
             `).run(
                 playerId,
+                world.id,
                 parent1Id,
                 parent2Id,
+                receita.id,
+                JSON.stringify({
+                    breedingSeconds: receita.breeding_seconds,
+                    incubationSeconds: receita.incubation_seconds,
+                    results: resultados.map(item => ({ dragonId: item.offspring_dragon_id, weight: item.weight }))
+                }),
                 receita.breeding_seconds
             );
 
@@ -454,7 +476,7 @@ router.post('/start', autenticar, (req, res) => {
 // CANCELAR REPRODUÇÃO
 // ======================================
 
-router.post('/:breedingId/cancel', autenticar, (req, res) => {
+router.post('/:breedingId/cancel', autenticar, validatePathIds('breedingId'), idempotency, (req, res) => {
     const breedingId = Number(req.params.breedingId);
     const playerId = req.usuario.id;
 
@@ -535,7 +557,7 @@ router.post('/:breedingId/cancel', autenticar, (req, res) => {
 // CHOCAR OVO
 // ======================================
 
-router.post('/eggs/:eggId/hatch', autenticar, (req, res) => {
+router.post('/eggs/:eggId/hatch', autenticar, validatePathIds('eggId'), idempotency, (req, res) => {
     const eggId = Number(req.params.eggId);
     const playerId = req.usuario.id;
 
@@ -554,6 +576,7 @@ router.post('/eggs/:eggId/hatch', autenticar, (req, res) => {
                     e.id,
                     e.breeding_id,
                     e.dragon_id,
+                    e.world_id,
                     e.status,
                     e.finishes_at,
                     CASE
@@ -615,10 +638,11 @@ router.post('/eggs/:eggId/hatch', autenticar, (req, res) => {
                     player_id,
                     dragon_id,
                     level,
-                    experience
+                    experience,
+                    world_id
                 )
-                VALUES (?, ?, 1, 0)
-            `).run(playerId, ovo.dragon_id);
+                VALUES (?, ?, 1, 0, ?)
+            `).run(playerId, ovo.dragon_id, ovo.world_id);
 
             const ownershipId = Number(novoDragao.lastInsertRowid);
 
@@ -682,7 +706,7 @@ router.post('/eggs/:eggId/hatch', autenticar, (req, res) => {
 // FINALIZAR REPRODUÇÃO E GERAR O OVO
 // ======================================
 
-router.post('/:breedingId/complete', autenticar, (req, res) => {
+router.post('/:breedingId/complete', autenticar, validatePathIds('breedingId'), idempotency, (req, res) => {
     const breedingId = Number(req.params.breedingId);
     const playerId = req.usuario.id;
 
@@ -739,70 +763,30 @@ router.post('/:breedingId/complete', autenticar, (req, res) => {
 
             // Verificar se já existe resultado forçado pelo administrador.
             let resultado = null;
+            const frozenResults = JSON.parse(sessao.recipe_snapshot_json || '{"results":[]}').results || [];
 
             if (sessao.selected_offspring_dragon_id) {
+                if (!frozenResults.some(item => item.dragonId === sessao.selected_offspring_dragon_id)) {
+                    throw new Error('Resultado administrativo fora da receita congelada.');
+                }
                 resultado = db.prepare(`
-                    SELECT id, name, rarity
-                    FROM dragons
-                    WHERE id = ?
-                `).get(sessao.selected_offspring_dragon_id);
+                    SELECT d.id, c.name, c.rarity
+                    FROM dragons d JOIN world_dragon_catalog c ON c.dragon_id=d.id AND c.world_id=?
+                    WHERE d.id = ?
+                `).get(sessao.world_id, sessao.selected_offspring_dragon_id);
 
                 if (!resultado) {
                     throw new Error('Resultado administrativo inválido.');
                 }
             } else {
                 // Recuperar os dragões originais dos pais.
-                const pais = db.prepare(`
-                    SELECT dragon_id
-                    FROM player_dragons
-                    WHERE id IN (?, ?)
-                    AND player_id = ?
-                `).all(
-                    sessao.parent1_id,
-                    sessao.parent2_id,
-                    playerId
-                );
-
-                if (pais.length !== 2) {
-                    throw new Error('Não foi possível recuperar os pais.');
-                }
-
-                const receita = db.prepare(`
-                    SELECT id, incubation_seconds
-                    FROM breeding_recipes
-                    WHERE (
-                        parent1_dragon_id = ?
-                        AND parent2_dragon_id = ?
-                    )
-                    OR (
-                        parent1_dragon_id = ?
-                        AND parent2_dragon_id = ?
-                    )
-                    LIMIT 1
-                `).get(
-                    pais[0].dragon_id,
-                    pais[1].dragon_id,
-                    pais[1].dragon_id,
-                    pais[0].dragon_id
-                );
-
-                if (!receita) {
-                    throw new Error('Receita de reprodução não encontrada.');
-                }
-
-                const resultados = db.prepare(`
-                    SELECT
-                        brr.offspring_dragon_id,
-                        brr.weight,
-                        d.name,
-                        d.rarity
-                    FROM breeding_recipe_results brr
-                    JOIN dragons d
-                        ON d.id = brr.offspring_dragon_id
-                    WHERE brr.recipe_id = ?
-                    AND brr.enabled = 1
-                    AND brr.weight > 0
-                `).all(receita.id);
+                const snapshot = JSON.parse(sessao.recipe_snapshot_json || '{}');
+                const resultados = (snapshot.results || []).map(item => {
+                    const dragon = db.prepare(`SELECT d.id AS offspring_dragon_id, c.name, c.rarity
+                        FROM dragons d JOIN world_dragon_catalog c ON c.dragon_id=d.id
+                        WHERE d.id=? AND c.world_id=?`).get(item.dragonId, sessao.world_id);
+                    return dragon ? { ...dragon, weight: item.weight } : null;
+                }).filter(Boolean);
 
                 if (resultados.length === 0) {
                     throw new Error('Nenhum resultado disponível para essa receita.');
@@ -831,40 +815,7 @@ router.post('/:breedingId/complete', autenticar, (req, res) => {
             }
 
             // Criar o ovo e bloquear o resultado na mesma transação.
-            const receitaFinal = db.prepare(`
-                SELECT incubation_seconds
-                FROM breeding_recipes
-                WHERE (
-                    parent1_dragon_id = (
-                        SELECT dragon_id
-                        FROM player_dragons
-                        WHERE id = ?
-                    )
-                    AND parent2_dragon_id = (
-                        SELECT dragon_id
-                        FROM player_dragons
-                        WHERE id = ?
-                    )
-                )
-                OR (
-                    parent1_dragon_id = (
-                        SELECT dragon_id
-                        FROM player_dragons
-                        WHERE id = ?
-                    )
-                    AND parent2_dragon_id = (
-                        SELECT dragon_id
-                        FROM player_dragons
-                        WHERE id = ?
-                    )
-                )
-                LIMIT 1
-            `).get(
-                sessao.parent1_id,
-                sessao.parent2_id,
-                sessao.parent1_id,
-                sessao.parent2_id
-            );
+            const receitaFinal = JSON.parse(sessao.recipe_snapshot_json || '{}');
 
             if (!receitaFinal) {
                 throw new Error('Configuração de incubação não encontrada.');
@@ -873,18 +824,20 @@ router.post('/:breedingId/complete', autenticar, (req, res) => {
             const ovo = db.prepare(`
                 INSERT INTO eggs (
                     breeding_id,
+                    world_id,
                     dragon_id,
                     status,
                     finishes_at
                 )
                 VALUES (
-                    ?, ?, 'incubating',
+                    ?, ?, ?, 'incubating',
                     datetime('now', '+' || ? || ' seconds')
                 )
             `).run(
                 breedingId,
+                sessao.world_id,
                 resultado.id,
-                receitaFinal.incubation_seconds
+                receitaFinal.incubationSeconds
             );
 
             db.prepare(`
@@ -912,7 +865,7 @@ router.post('/:breedingId/complete', autenticar, (req, res) => {
                     nome: resultado.name,
                     raridade: resultado.rarity,
                     status: 'incubating',
-                    incubacao_segundos: receitaFinal.incubation_seconds,
+                    incubacao_segundos: receitaFinal.incubationSeconds,
                     termina_em: ovoCriado.finishes_at
                 }
             });

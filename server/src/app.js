@@ -1,20 +1,43 @@
 const express = require('express');
 const cors = require('cors');
+const crypto = require('node:crypto');
 
 const db = require('./database/database');
 const authRoutes = require('./routes/authRoutes');
 const playerRoutes = require('./routes/playerRoutes');
 const breedingRoutes = require('./routes/breedingRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const worldRoutes = require('./routes/worldRoutes');
+const { auditMutation } = require('./services/auditService');
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
+app.use((req, res, next) => {
+    req.correlationId = crypto.randomUUID();
+    res.setHeader('X-Correlation-Id', req.correlationId);
+    next();
+});
 
 // ROTAS DA API
 app.use('/api/auth', authRoutes);
-app.use('/api/players', playerRoutes);
-app.use('/api/breeding', breedingRoutes);
+app.use('/api/players', (req, res, next) => {
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) return auditMutation(req, res, next);
+    return next();
+}, playerRoutes);
+app.use('/api/breeding', (req, res, next) => {
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) return auditMutation(req, res, next);
+    return next();
+}, breedingRoutes);
+app.use('/api/admin', (req, res, next) => {
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) return auditMutation(req, res, next);
+    return next();
+}, adminRoutes);
+app.use('/api/worlds', (req, res, next) => {
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) return auditMutation(req, res, next);
+    return next();
+}, worldRoutes);
 
 // Rota inicial
 app.get('/', (req, res) => {
@@ -51,6 +74,15 @@ app.get('/api/dragons', (req, res) => {
     res.json({
         total: dragons.length,
         dragons
+    });
+});
+
+app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    console.error('Falha não tratada na API:', error);
+    return res.status(500).json({
+        mensagem: 'Erro interno do servidor.',
+        correlationId: req.correlationId
     });
 });
 

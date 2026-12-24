@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DragonVisual } from '@/components/game/dragon-visual';
 import { EmptyState, ErrorBanner, InlineMessage, LoadingState } from '@/components/game/feedback';
@@ -18,7 +18,8 @@ import {
   splitElements,
 } from '@/lib/game-logic';
 import { getRequestErrorMessage, isUnauthorizedError } from '@/lib/http';
-import type { OwnedDragon, PlayerResources } from '@/lib/types';
+import { isOfflineQueuedError } from '@/lib/offline-queued-error';
+import type { EvolutionOption, OwnedDragon, PlayerResources } from '@/lib/types';
 
 type Feedback = {
   tone: 'success' | 'error';
@@ -27,7 +28,10 @@ type Feedback = {
 
 export default function HomeScreen() {
   const { signOut, token, player } = useAuth();
+  const [worldKey, setWorldKey] = useState('normal');
+  const [worlds, setWorlds] = useState<{ world_key: string; name: string }[]>([]);
   const [dragons, setDragons] = useState<OwnedDragon[]>([]);
+  const [evolutions, setEvolutions] = useState<EvolutionOption[]>([]);
   const [resources, setResources] = useState<PlayerResources | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -41,13 +45,21 @@ export default function HomeScreen() {
     }
 
     try {
-      const [dragonsResponse, resourcesResponse] = await Promise.all([
-        api.getMyDragons(token),
-        api.getResources(token),
+      const worldsResponse = await api.getWorlds(token);
+      const activeWorlds = worldsResponse.worlds.filter(world => world.availability === 'active' && world.player_state === 'active');
+      setWorlds(activeWorlds.map(({ world_key, name }) => ({ world_key, name })));
+      const selectedWorld = activeWorlds.some(world => world.world_key === worldKey) ? worldKey : activeWorlds[0]?.world_key;
+      if (!selectedWorld) throw new Error('Você ainda não tem um mundo ativo.');
+      if (selectedWorld !== worldKey) setWorldKey(selectedWorld);
+      const [dragonsResponse, resourcesResponse, evolutionResponse] = await Promise.all([
+        api.getMyDragons(token, selectedWorld),
+        api.getResources(token, selectedWorld),
+        api.getEvolutionOptions(token, selectedWorld),
       ]);
 
       setDragons(dragonsResponse.dragons);
       setResources(resourcesResponse.resources);
+      setEvolutions(evolutionResponse.evolutions);
       setError(null);
     } catch (caught) {
       if (isUnauthorizedError(caught)) {
@@ -59,7 +71,7 @@ export default function HomeScreen() {
     } finally {
       setLoading(false);
     }
-  }, [signOut, token]);
+  }, [signOut, token, worldKey]);
 
   useFocusEffect(
     useCallback(() => {
@@ -93,6 +105,10 @@ export default function HomeScreen() {
         await load();
         setFeedback({ tone: 'success', message: response.mensagem });
       } catch (caught) {
+        if (isOfflineQueuedError(caught)) {
+          setFeedback({ tone: 'success', message: caught.message });
+          return;
+        }
         if (isUnauthorizedError(caught)) {
           void signOut();
           return;
@@ -123,6 +139,10 @@ export default function HomeScreen() {
           message: `${response.mensagem} Comida restante: ${formatNumber(response.comidaRestante)}.`,
         });
       } catch (caught) {
+        if (isOfflineQueuedError(caught)) {
+          setFeedback({ tone: 'success', message: caught.message });
+          return;
+        }
         if (isUnauthorizedError(caught)) {
           void signOut();
           return;
@@ -135,6 +155,21 @@ export default function HomeScreen() {
     },
     [busyKey, load, signOut, token],
   );
+
+  const handleEvolve = useCallback(async (option: EvolutionOption) => {
+    if (!token || busyKey || !option.eligible) return;
+    const key = `evolve-${option.ownershipId}-${Date.now()}`;
+    setBusyKey(key); setFeedback(null);
+    try {
+      const response = await api.evolveDragon(token, option.ownershipId, worldKey, option.ruleKey, key);
+      await load();
+      setFeedback({ tone: 'success', message: response.mensagem });
+    } catch (caught) {
+      if (isOfflineQueuedError(caught)) setFeedback({ tone: 'success', message: caught.message });
+      else if (isUnauthorizedError(caught)) void signOut();
+      else setFeedback({ tone: 'error', message: getRequestErrorMessage(caught) });
+    } finally { setBusyKey(null); }
+  }, [busyKey, load, signOut, token, worldKey]);
 
   const showInitialLoading = loading && dragons.length === 0 && !error;
 
@@ -162,6 +197,17 @@ export default function HomeScreen() {
         void handleRefresh();
       }}
     >
+      {worlds.length > 1 ? (
+        <View style={styles.worldRow}>
+          {worlds.map(world => (
+            <Pressable key={world.world_key} accessibilityRole="button" accessibilityState={{ selected: worldKey === world.world_key }}
+              style={[styles.worldChip, worldKey === world.world_key && styles.worldChipSelected]}
+              onPress={() => { setWorldKey(world.world_key); }}>
+              <Text style={styles.worldLabel}>{world.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {resources ? (
         <View style={styles.statsRow}>
           <StatChip label="Ouro" value={formatNumber(resources.ouro)} accentColor={DragonColors.gold} />
@@ -257,6 +303,15 @@ export default function HomeScreen() {
                       />
                     </View>
                   </View>
+                  {evolutions.filter(option => option.ownershipId === dragon.ownership_id).map(option => (
+                    <View key={option.ruleKey} style={styles.actionButton}>
+                      <PrimaryButton label={`EVOLUIR PARA ${option.outputName.toUpperCase()}`}
+                        variant="secondary" size="sm" fullWidth disabled={busy || !option.eligible}
+                        loading={busyKey?.startsWith(`evolve-${option.ownershipId}-`) ?? false}
+                        onPress={() => { void handleEvolve(option); }} />
+                      {!option.eligible ? <Text style={styles.sectionHint}>PendÃªncias: {option.missing.join(', ')}.</Text> : null}
+                    </View>
+                  ))}
                 </View>
               );
             })
@@ -268,6 +323,10 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  worldRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  worldChip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, borderWidth: 1, borderColor: DragonColors.border, backgroundColor: DragonColors.surface },
+  worldChipSelected: { borderColor: DragonColors.gold, backgroundColor: DragonColors.surfaceRaised },
+  worldLabel: { color: DragonColors.text, fontSize: 13, fontWeight: '700' },
   statsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

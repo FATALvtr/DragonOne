@@ -51,6 +51,7 @@ function dragonId(nome) {
 
 let server;
 let baseUrl;
+let requestKeySequence = 0;
 let alice;
 let bob;
 let bobDragonId;
@@ -62,6 +63,9 @@ async function api(pathname, options = {}) {
 
     if (token) {
         headers.Authorization = `Bearer ${token}`;
+    }
+    if (token && ['POST', 'PATCH', 'DELETE'].includes(method)) {
+        headers['Idempotency-Key'] = `breeding-test-${++requestKeySequence}`;
     }
 
     const fetchOptions = { method, headers };
@@ -619,6 +623,8 @@ describe('API de reprodução e incubação', () => {
         );
 
         const breedingId = inicio.data.reproducao.id;
+        assert.equal(db.prepare('SELECT world_id FROM breeding_sessions WHERE id=?').get(breedingId).world_id,
+            db.prepare("SELECT id FROM worlds WHERE world_key='normal'").get().id);
 
         const lista = await api('/api/breeding', { token: alice.token });
 
@@ -838,6 +844,8 @@ describe('API de reprodução e incubação', () => {
         );
 
         const ovo = conclusao.data.ovo;
+        assert.equal(db.prepare('SELECT world_id FROM eggs WHERE id=?').get(ovo.id).world_id,
+            db.prepare("SELECT id FROM worlds WHERE world_key='normal'").get().id);
         const dragaoOvo = dragoesInfo.get(ovo.dragon_id);
 
         assert.ok(Number.isSafeInteger(ovo.id));
@@ -1039,6 +1047,8 @@ describe('API de reprodução e incubação', () => {
         assert.equal(dragao.primary_element, dragaoOvo.element);
         assert.equal(dragao.elements, dragaoOvo.element);
         assert.equal(dragao.rarity, dragaoOvo.rarity);
+        assert.equal(db.prepare('SELECT world_id FROM player_dragons WHERE id=?').get(dragao.ownership_id).world_id,
+            db.prepare("SELECT id FROM worlds WHERE world_key='normal'").get().id);
         assert.equal(dragao.description, dragaoOvo.description);
         assert.equal(dragao.base_power, dragaoOvo.base_power);
         assert.equal(dragao.level, 1);

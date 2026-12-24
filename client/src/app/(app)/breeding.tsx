@@ -19,6 +19,7 @@ import {
   splitElements,
 } from '@/lib/game-logic';
 import { getRequestErrorMessage, isUnauthorizedError } from '@/lib/http';
+import { isOfflineQueuedError } from '@/lib/offline-queued-error';
 import type { BreedingRecipe, BreedingSession, OwnedDragon } from '@/lib/types';
 
 type Feedback = {
@@ -30,6 +31,8 @@ const MIN_BREEDING_LEVEL = 4;
 
 export default function BreedingScreen() {
   const { signOut, token } = useAuth();
+  const [worldKey, setWorldKey] = useState('normal');
+  const [worlds, setWorlds] = useState<{ world_key: string; name: string }[]>([]);
   const [sessions, setSessions] = useState<BreedingSession[]>([]);
   const [recipes, setRecipes] = useState<BreedingRecipe[]>([]);
   const [dragons, setDragons] = useState<OwnedDragon[]>([]);
@@ -48,10 +51,16 @@ export default function BreedingScreen() {
     }
 
     try {
+      const worldsResponse = await api.getWorlds(token);
+      const activeWorlds = worldsResponse.worlds.filter(world => world.availability === 'active' && world.player_state === 'active');
+      setWorlds(activeWorlds.map(({ world_key, name }) => ({ world_key, name })));
+      const selectedWorld = activeWorlds.some(world => world.world_key === worldKey) ? worldKey : activeWorlds[0]?.world_key;
+      if (!selectedWorld) throw new Error('Você ainda não tem um mundo ativo para reprodução.');
+      if (selectedWorld !== worldKey) setWorldKey(selectedWorld);
       const [sessionsResponse, recipesResponse, dragonsResponse] = await Promise.all([
-        api.getBreedingSessions(token),
-        api.getRecipes(token),
-        api.getMyDragons(token),
+        api.getBreedingSessions(token, selectedWorld),
+        api.getRecipes(token, selectedWorld),
+        api.getMyDragons(token, selectedWorld),
       ]);
 
       setSessions(sessionsResponse.reproducoes);
@@ -69,7 +78,7 @@ export default function BreedingScreen() {
     } finally {
       setLoading(false);
     }
-  }, [signOut, token]);
+  }, [signOut, token, worldKey]);
 
   useFocusEffect(
     useCallback(() => {
@@ -164,11 +173,16 @@ export default function BreedingScreen() {
       const response = await api.startBreeding(token, {
         parent1Id: selectedIds[0],
         parent2Id: selectedIds[1],
+        worldKey,
       });
       setSelectedIds([]);
       await load();
       setFeedback({ tone: 'success', message: response.mensagem });
     } catch (caught) {
+      if (isOfflineQueuedError(caught)) {
+        setFeedback({ tone: 'success', message: caught.message });
+        return;
+      }
       if (isUnauthorizedError(caught)) {
         void signOut();
         return;
@@ -178,7 +192,7 @@ export default function BreedingScreen() {
     } finally {
       setBusyKey(null);
     }
-  }, [busyKey, load, selectedIds, signOut, token]);
+  }, [busyKey, load, selectedIds, signOut, token, worldKey]);
 
   const handleComplete = useCallback(
     async (sessionId: number) => {
@@ -194,6 +208,10 @@ export default function BreedingScreen() {
         await load();
         setFeedback({ tone: 'success', message: response.mensagem });
       } catch (caught) {
+        if (isOfflineQueuedError(caught)) {
+          setFeedback({ tone: 'success', message: caught.message });
+          return;
+        }
         if (isUnauthorizedError(caught)) {
           void signOut();
           return;
@@ -221,6 +239,10 @@ export default function BreedingScreen() {
         await load();
         setFeedback({ tone: 'success', message: response.mensagem });
       } catch (caught) {
+        if (isOfflineQueuedError(caught)) {
+          setFeedback({ tone: 'success', message: caught.message });
+          return;
+        }
         if (isUnauthorizedError(caught)) {
           void signOut();
           return;
@@ -247,6 +269,17 @@ export default function BreedingScreen() {
         void handleRefresh();
       }}
     >
+      {worlds.length > 1 ? (
+        <View style={styles.worldRow}>
+          {worlds.map(world => (
+            <Pressable key={world.world_key} accessibilityRole="button" accessibilityState={{ selected: worldKey === world.world_key }}
+              style={[styles.worldChip, worldKey === world.world_key && styles.worldChipSelected]}
+              onPress={() => { setSelectedIds([]); setWorldKey(world.world_key); }}>
+              <Text style={styles.worldLabel}>{world.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {feedback ? <InlineMessage tone={feedback.tone} message={feedback.message} /> : null}
 
       {error ? <ErrorBanner message={error} onRetry={handleRetry} /> : null}
@@ -491,6 +524,10 @@ export default function BreedingScreen() {
 }
 
 const styles = StyleSheet.create({
+  worldRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  worldChip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, borderWidth: 1, borderColor: DragonColors.border, backgroundColor: DragonColors.surface },
+  worldChipSelected: { borderColor: DragonColors.gold, backgroundColor: DragonColors.surfaceRaised },
+  worldLabel: { color: DragonColors.text, fontSize: 13, fontWeight: '700' },
   requirementBox: {
     backgroundColor: DragonColors.infoSurface,
     borderColor: DragonColors.infoBorder,

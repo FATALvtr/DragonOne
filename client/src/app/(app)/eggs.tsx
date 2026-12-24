@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DragonVisual } from '@/components/game/dragon-visual';
 import { EmptyState, ErrorBanner, InlineMessage, LoadingState } from '@/components/game/feedback';
@@ -18,6 +18,7 @@ import {
   parseServerDate,
 } from '@/lib/game-logic';
 import { getRequestErrorMessage, isUnauthorizedError } from '@/lib/http';
+import { isOfflineQueuedError } from '@/lib/offline-queued-error';
 import type { EggListItem } from '@/lib/types';
 
 type Feedback = {
@@ -44,6 +45,8 @@ function formatDateTimeLabel(value: string | null | undefined): string {
 
 export default function EggsScreen() {
   const { signOut, token } = useAuth();
+  const [worldKey, setWorldKey] = useState('normal');
+  const [worlds, setWorlds] = useState<{ world_key: string; name: string }[]>([]);
   const [eggs, setEggs] = useState<EggListItem[]>([]);
   const [fetchedAtMs, setFetchedAtMs] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -59,7 +62,13 @@ export default function EggsScreen() {
     }
 
     try {
-      const response = await api.getEggs(token);
+      const worldsResponse = await api.getWorlds(token);
+      const activeWorlds = worldsResponse.worlds.filter(world => world.availability === 'active' && world.player_state === 'active');
+      setWorlds(activeWorlds.map(({ world_key, name }) => ({ world_key, name })));
+      const selectedWorld = activeWorlds.some(world => world.world_key === worldKey) ? worldKey : activeWorlds[0]?.world_key;
+      if (!selectedWorld) throw new Error('Você ainda não tem um mundo ativo para consultar ovos.');
+      if (selectedWorld !== worldKey) setWorldKey(selectedWorld);
+      const response = await api.getEggs(token, selectedWorld);
 
       setEggs(response.ovos);
       setFetchedAtMs(Date.now());
@@ -74,7 +83,7 @@ export default function EggsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [signOut, token]);
+  }, [signOut, token, worldKey]);
 
   useFocusEffect(
     useCallback(() => {
@@ -144,6 +153,10 @@ export default function EggsScreen() {
           message: `${response.mensagem} ${response.dragon.name} entrou para a sua coleção.`,
         });
       } catch (caught) {
+        if (isOfflineQueuedError(caught)) {
+          setFeedback({ tone: 'success', message: caught.message });
+          return;
+        }
         if (isUnauthorizedError(caught)) {
           void signOut();
           return;
@@ -169,6 +182,17 @@ export default function EggsScreen() {
         void handleRefresh();
       }}
     >
+      {worlds.length > 1 ? (
+        <View style={styles.worldRow}>
+          {worlds.map(world => (
+            <Pressable key={world.world_key} accessibilityRole="button" accessibilityState={{ selected: worldKey === world.world_key }}
+              style={[styles.worldChip, worldKey === world.world_key && styles.worldChipSelected]}
+              onPress={() => { setWorldKey(world.world_key); }}>
+              <Text style={styles.worldLabel}>{world.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {feedback ? <InlineMessage tone={feedback.tone} message={feedback.message} /> : null}
 
       {error ? <ErrorBanner message={error} onRetry={handleRetry} /> : null}
@@ -266,6 +290,10 @@ export default function EggsScreen() {
 }
 
 const styles = StyleSheet.create({
+  worldRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  worldChip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, borderWidth: 1, borderColor: DragonColors.border, backgroundColor: DragonColors.surface },
+  worldChipSelected: { borderColor: DragonColors.gold, backgroundColor: DragonColors.surfaceRaised },
+  worldLabel: { color: DragonColors.text, fontSize: 13, fontWeight: '700' },
   section: {
     gap: 14,
   },

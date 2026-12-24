@@ -6,7 +6,10 @@
   "scripts": {
     "test": "node --test",
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "db:backup": "node scripts/backup-db.js",
+    "db:restore-copy": "node scripts/restore-db-copy.js",
+    "admin:set-role": "node scripts/set-admin-role.js"
   },
   "keywords": [],
   "type": "commonjs",
