@@ -1,0 +1,64 @@
+﻿**********************
+Início da transcrição do Windows PowerShell
+Hora de início: 20261225163340
+Nome de Usuário: VITOR\vitor
+Executar como Usuário: VITOR\vitor
+Nome da Configuração: 
+Computador: VITOR (Microsoft Windows NT 10.0.26300.0)
+Aplicativo Host: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -noexit -command try { . "d:\jogos\cursor\resources\app\out\vs\workbench\contrib\terminal\common\scripts\shellIntegration.ps1" } catch {}
+ID do Processo: 28008
+PSVersion: 5.1.26100.10248
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
+BuildVersion: 10.0.26100.10248
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+=== DRAGON ONE AI LAB ===
+
+PROJETO: C:\DRAGON-ONE
+Sem histórico Git
+
+
+PROJETO: D:\DRAGON-ONE
+## update/dragon-city-26-17-1...origin/update/dragon-city-26-17-1
+19f53b4 (HEAD -> update/dragon-city-26-17-1, origin/update/dragon-city-26-17-1) feat: consolida funda
+coes e evolucao do Dragon One
+09c271f feat: integra frontend e autenticacao do Dragon One
+37c492e (master) feat: implementa sistema de reproducao e incubacao
+3486ad8 chore: checkpoint inicial do Dragon One
+
+
+Name       Mode
+----       ----
+admin      d-----
+assets     d-----
+backups    d-----
+client     d-----
+server     d-----
+shared     d-----
+.gitignore -a----
+.git       d--h--
+.venv      d-----
+admin      d-----
+assets     d-----
+backups    d-----
+client     d-----
+reports    d-----
+server     d-----
+shared     d-----
+tools      d-----
+.gitignore -a----
+
+PROJETO: D:\DRAGON-ONE-BACKUP-20261224-173654
+
+
+
+PS>TerminatingError(): "O pipeline foi interrompido."
+>> TerminatingError(): "O pipeline foi interrompido."
+>> TerminatingError(): "O pipeline foi interrompido."
+]633;D;1]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B
+PS>clear
+]633;D;0]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B

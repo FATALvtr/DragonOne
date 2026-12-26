@@ -1,0 +1,1 @@
+Roteiro de verificacao fora do repositorio (usa esbuild, react-test-renderer e caminhos absolutos da sessao; adapte os caminhos antes de rodar). Nao faz parte do patch.

@@ -1,0 +1,29 @@
+node_modules/
+.env
+*.db
+*.sqlite
+backups/
+dist/
+
+# Ambientes Python
+.venv/
+__pycache__/
+*.pyc
+
+# Expo e builds
+.expo/
+web-build/
+coverage/
+
+# Assets antigos usados somente para estudo
+assets/legacy-study/
+
+# Catálogos gerados automaticamente
+reports/asset_catalog.json
+reports/asset_catalog.csv
+
+# Logs temporários
+*.log
+
+# Historico Git antigo do frontend
+client/.git-preservado/

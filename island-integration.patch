@@ -1,0 +1,2843 @@
+From fa9acb2cd06175936d056886eef9f03431848338 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 09:52:35 -0300
+Subject: [PATCH] feat(island): integra engine isometrica na tela da ilha
+
+- adiciona island-view.tsx (adaptador) e os arquivos da engine em components/game/island
+- island.tsx: troca as listas de habitats e dragoes por <IslandView /> (400px, fundo preto)
+- logica de API (load, handleBuild, handleAssign) intacta
+---
+ client/src/app/(app)/island.tsx               | 158 +-----
+ .../src/components/game/island/island-grid.ts | 400 ++++++++++++++
+ .../game/island/island-interaction.ts         | 503 ++++++++++++++++++
+ .../game/island/island-projection.ts          | 500 +++++++++++++++++
+ .../game/island/island-scene-model.ts         | 442 +++++++++++++++
+ .../components/game/island/island-scene.tsx   | 407 ++++++++++++++
+ .../components/game/island/island-view.tsx    | 108 ++++
+ .../game/island/use-island-interaction.ts     | 217 ++++++++
+ 8 files changed, 2594 insertions(+), 141 deletions(-)
+ create mode 100644 client/src/components/game/island/island-grid.ts
+ create mode 100644 client/src/components/game/island/island-interaction.ts
+ create mode 100644 client/src/components/game/island/island-projection.ts
+ create mode 100644 client/src/components/game/island/island-scene-model.ts
+ create mode 100644 client/src/components/game/island/island-scene.tsx
+ create mode 100644 client/src/components/game/island/island-view.tsx
+ create mode 100644 client/src/components/game/island/use-island-interaction.ts
+
+diff --git a/client/src/app/(app)/island.tsx b/client/src/app/(app)/island.tsx
+index 0b3df21..4a68d46 100644
+--- a/client/src/app/(app)/island.tsx
++++ b/client/src/app/(app)/island.tsx
+@@ -2,15 +2,13 @@ import { useCallback, useState } from 'react';
+ import { useFocusEffect } from 'expo-router';
+ import { StyleSheet, Text, TextInput, View } from 'react-native';
+ 
+-import { DragonVisual } from '@/components/game/dragon-visual';
++import { IslandView } from '@/components/game/island/island-view';
+ import { EmptyState, ErrorBanner, InlineMessage, LoadingState } from '@/components/game/feedback';
+ import { PrimaryButton } from '@/components/game/primary-button';
+-import { ProgressBar } from '@/components/game/progress-bar';
+ import { ScreenContainer } from '@/components/game/screen-container';
+-import { DragonColors, getElementVisual } from '@/constants/dragon-theme';
++import { DragonColors } from '@/constants/dragon-theme';
+ import { useAuth } from '@/context/auth-context';
+ import { api } from '@/lib/api';
+-import { splitElements } from '@/lib/game-logic';
+ import { getRequestErrorMessage, isUnauthorizedError } from '@/lib/http';
+ import { isOfflineQueuedError } from '@/lib/offline-queued-error';
+ import type { Habitat, Island, OwnedDragon, WorldResponse } from '@/lib/types';
+@@ -256,36 +254,15 @@ export default function IslandScreen() {
+                 <Text style={styles.sectionCount}>Nível da ilha {island.level}</Text>
+               ) : null}
+             </View>
+-            {habitats.length === 0 ? (
+-              <EmptyState
+-                icon="🏝️"
+-                title="Nenhum habitat"
+-                description="Sua ilha ainda não possui habitats disponíveis."
+-              />
+-            ) : (
+-              habitats.map((habitat) => {
+-                const visual = getElementVisual(habitat.element);
+-                const occupancy = habitat.capacity > 0 ? habitat.dragons_count / habitat.capacity : 0;
+-
+-                return (
+-                  <View key={habitat.id} style={styles.habitatCard}>
+-                    <View style={styles.habitatHeader}>
+-                      <DragonVisual element={habitat.element} size={48} />
+-                      <View style={styles.habitatInfo}>
+-                        <Text style={styles.habitatName}>{habitat.name}</Text>
+-                        <Text style={[styles.habitatElement, { color: visual.color }]}>
+-                          {habitat.element}
+-                        </Text>
+-                      </View>
+-                      <Text style={styles.habitatCount}>
+-                        {habitat.dragons_count}/{habitat.capacity}
+-                      </Text>
+-                    </View>
+-                    <ProgressBar value={occupancy} height={6} color={visual.color} />
+-                  </View>
+-                );
+-              })
+-            )}
++            {world ? (
++              <View style={styles.islandCanvas}>
++                <IslandView
++                  world={world}
++                  dragons={dragons}
++                  onObjectSelect={(id) => console.log('Selected:', id)}
++                />
++              </View>
++            ) : null}
+           </View>
+ 
+           {world ? (
+@@ -379,113 +356,6 @@ export default function IslandScreen() {
+               ))}
+             </View>
+           ) : null}
+-
+-          <View style={styles.section}>
+-            <View style={styles.sectionHeader}>
+-              <Text style={styles.sectionTitle}>Dragões</Text>
+-              <Text style={styles.sectionCount}>
+-                {dragons.length} {dragons.length === 1 ? 'dragão' : 'dragões'}
+-              </Text>
+-            </View>
+-            <Text style={styles.sectionHint}>
+-              Cada dragão pode ocupar um habitat compatível com o seu elemento.
+-            </Text>
+-            {dragons.length === 0 ? (
+-              <EmptyState
+-                title="Nenhum dragão"
+-                description="Sua coleção ainda não possui dragões para acomodar."
+-              />
+-            ) : (
+-              dragons.map((dragon) => {
+-                const elements = splitElements(dragon.primary_element, dragon.elements);
+-                const currentHabitat =
+-                  habitats.find((habitat) => habitat.id === dragon.world_habitat_id) ??
+-                  habitats.find((habitat) => habitat.id === dragon.habitat_id) ?? null;
+-                const compatible = habitats.filter((habitat) => elements.includes(habitat.element));
+-                const otherCompatible = compatible.filter(
+-                  (habitat) => habitat.id !== dragon.habitat_id,
+-                );
+-                const busy = busyKey !== null;
+-
+-                return (
+-                  <View key={dragon.ownership_id} style={styles.card}>
+-                    <View style={styles.cardHeader}>
+-                      <DragonVisual element={dragon.primary_element} size={56} />
+-                      <View style={styles.cardInfo}>
+-                        <Text style={styles.dragonName}>{dragon.name}</Text>
+-                        <Text style={styles.dragonMeta}>
+-                          Nível {dragon.level} · {elements.join(' · ')}
+-                        </Text>
+-                        <Text style={styles.currentHabitat}>
+-                          {currentHabitat ? `Habitat: ${currentHabitat.name}` : 'Sem habitat'}
+-                        </Text>
+-                      </View>
+-                    </View>
+-                    <View style={styles.actionsWrap}>
+-                      {compatible.length === 0 ? (
+-                        <Text style={styles.noHabitatText}>
+-                          Nenhum habitat compatível na sua ilha.
+-                        </Text>
+-                      ) : currentHabitat ? (
+-                        otherCompatible.map((habitat) => {
+-                          const full = habitat.dragons_count >= habitat.capacity;
+-                          const upperName = habitat.name.toUpperCase();
+-
+-                          return (
+-                            <PrimaryButton
+-                              key={habitat.id}
+-                              label={full ? `MOVER PARA ${upperName} (LOTADO)` : `MOVER PARA ${upperName}`}
+-                              variant="secondary"
+-                              size="sm"
+-                              fullWidth
+-                              disabled={busy || full}
+-                              loading={busyKey === `assign-${dragon.ownership_id}-${habitat.id}`}
+-                              onPress={() => {
+-                                void handleAssign(dragon, habitat.id);
+-                              }}
+-                            />
+-                          );
+-                        })
+-                      ) : (
+-                        compatible.map((habitat) => {
+-                          const full = habitat.dragons_count >= habitat.capacity;
+-                          const upperName = habitat.name.toUpperCase();
+-
+-                          return (
+-                            <PrimaryButton
+-                              key={habitat.id}
+-                              label={full ? `COLOCAR EM ${upperName} (LOTADO)` : `COLOCAR EM ${upperName}`}
+-                              variant="primary"
+-                              size="sm"
+-                              fullWidth
+-                              disabled={busy || full}
+-                              loading={busyKey === `assign-${dragon.ownership_id}-${habitat.id}`}
+-                              onPress={() => {
+-                                void handleAssign(dragon, habitat.id);
+-                              }}
+-                            />
+-                          );
+-                        })
+-                      )}
+-                      {currentHabitat ? (
+-                        <PrimaryButton
+-                          label="REMOVER"
+-                          variant="danger"
+-                          size="sm"
+-                          fullWidth
+-                          disabled={busy}
+-                          loading={busyKey === `remove-${dragon.ownership_id}`}
+-                          onPress={() => {
+-                            void handleAssign(dragon, null);
+-                          }}
+-                        />
+-                      ) : null}
+-                    </View>
+-                  </View>
+-                );
+-              })
+-            )}
+-          </View>
+         </>
+       )}
+     </ScreenContainer>
+@@ -517,6 +387,12 @@ const styles = StyleSheet.create({
+     fontSize: 13,
+     lineHeight: 18,
+   },
++  islandCanvas: {
++    height: 400,
++    backgroundColor: '#000000',
++    borderRadius: 16,
++    overflow: 'hidden',
++  },
+   placementRow: {
+     flexDirection: 'row',
+     alignItems: 'center',
+diff --git a/client/src/components/game/island/island-grid.ts b/client/src/components/game/island/island-grid.ts
+new file mode 100644
+index 0000000..c214fa5
+--- /dev/null
++++ b/client/src/components/game/island/island-grid.ts
+@@ -0,0 +1,400 @@
++/**
++ * island-grid.ts — grade lógica da ilha.
++ *
++ * Convenções (idênticas às de `server/src/services/worldBuildingService.js`):
++ *  - `position.x` / `position.y` são o CANTO MÍNIMO da área ocupada, em células inteiras.
++ *  - `rotation` 90 ou 270 troca largura e altura do footprint; 0 e 180 mantêm.
++ *    A rotação NÃO muda o canto mínimo: a área sempre cresce para +x e +y.
++ *  - A área ocupada é o retângulo semiaberto [x, x + w) × [y, y + h).
++ *  - Dois objetos colidem quando seus retângulos se sobrepõem com área > 0
++ *    (encostar nas bordas não é colisão).
++ *  - Um `rotation` ausente no JSON do backend equivale a 0; use
++ *    `normalizeGridPosition` ao ler dados da API.
++ *
++ * Tudo aqui é puro, independente de resolução, de zoom e de React Native.
++ * O backend continua sendo a autoridade final: esta validação serve para
++ * pré-visualização no cliente e para a cena, nunca para confirmar construção.
++ */
++
++export const ISLAND_ROTATIONS = [0, 90, 180, 270] as const;
++
++export type GridRotation = (typeof ISLAND_ROTATIONS)[number];
++
++/** Proteção de memória de `createIslandGrid` (não é uma regra de jogo). */
++export const MAX_GRID_CELLS = 1_048_576;
++
++export type IslandGridConfig = {
++  /** Quantidade de células na horizontal (eixo x). */
++  width: number;
++  /** Quantidade de células na vertical (eixo y). */
++  height: number;
++};
++
++export type GridCoordinate = {
++  x: number;
++  y: number;
++};
++
++export type GridPosition = GridCoordinate & {
++  rotation: GridRotation;
++};
++
++export type GridFootprint = {
++  width: number;
++  height: number;
++};
++
++/** Objeto já posicionado na grade. */
++export type GridOccupant = {
++  id: string;
++  kind: string;
++  position: GridPosition;
++  footprint: GridFootprint;
++};
++
++/** Identidade de um objeto que ainda será inserido na grade. */
++export type GridObjectDescriptor = {
++  id: string;
++  kind: string;
++};
++
++export type GridCell = GridCoordinate & {
++  /** `null` enquanto a célula estiver livre. */
++  occupantId: string | null;
++};
++
++export type GridRect = {
++  x0: number;
++  y0: number;
++  /** Exclusivo. */
++  x1: number;
++  /** Exclusivo. */
++  y1: number;
++};
++
++export type GridValidationReason =
++  | 'invalid_config'
++  | 'invalid_position'
++  | 'invalid_footprint'
++  | 'invalid_rotation'
++  | 'out_of_bounds'
++  | 'collision'
++  | 'invalid_occupant'
++  | 'invalid_object'
++  | 'duplicate_id';
++
++export type GridValidationResult = {
++  valid: boolean;
++  reason: GridValidationReason | null;
++  /** Ids dos ocupantes em colisão (somente quando `reason === 'collision'`). */
++  conflictingIds: readonly string[];
++  message: string;
++};
++
++export type PlaceObjectResult = {
++  placed: boolean;
++  /** Nova coleção quando `placed`; a coleção original, intacta, caso contrário. */
++  occupants: readonly GridOccupant[];
++  validation: GridValidationResult;
++};
++
++export type IslandLayoutResolution =
++  | { status: 'configured'; layout: IslandGridConfig }
++  | {
++      /** `world.config.layout` ausente. O backend não valida posições nesse caso. */
++      status: 'missing';
++      /** `island.layout_json` tem dimensões válidas, mas o backend não as usa. */
++      hasIslandLayoutJson: boolean;
++    }
++  | { status: 'invalid'; reason: string };
++
++// ---------------------------------------------------------------------------
++// Validação de formas básicas
++// ---------------------------------------------------------------------------
++
++export function isValidRotation(value: unknown): value is GridRotation {
++  return value === 0 || value === 90 || value === 180 || value === 270;
++}
++
++export function isValidGridConfig(config: unknown): config is IslandGridConfig {
++  if (typeof config !== 'object' || config === null) return false;
++  const { width, height } = config as Record<string, unknown>;
++  return (
++    Number.isSafeInteger(width) && (width as number) >= 1 &&
++    Number.isSafeInteger(height) && (height as number) >= 1
++  );
++}
++
++export function isValidFootprint(footprint: unknown): footprint is GridFootprint {
++  return isValidGridConfig(footprint);
++}
++
++/** Largura/altura efetivas depois da rotação, ou `null` se a entrada for inválida. */
++export function getRotatedFootprint(
++  footprint: GridFootprint,
++  rotation: GridRotation,
++): GridFootprint | null {
++  if (!isValidFootprint(footprint) || !isValidRotation(rotation)) return null;
++  return rotation === 90 || rotation === 270
++    ? { width: footprint.height, height: footprint.width }
++    : { width: footprint.width, height: footprint.height };
++}
++
++/** Retângulo ocupado (semiaberto), ou `null` se posição, footprint ou rotação forem inválidos. */
++export function getFootprintRect(position: GridPosition, footprint: GridFootprint): GridRect | null {
++  if (typeof position !== 'object' || position === null) return null;
++  if (!Number.isSafeInteger(position.x) || !Number.isSafeInteger(position.y)) return null;
++  const rotated = getRotatedFootprint(footprint, position.rotation);
++  if (!rotated) return null;
++  return {
++    x0: position.x,
++    y0: position.y,
++    x1: position.x + rotated.width,
++    y1: position.y + rotated.height,
++  };
++}
++
++function rectsOverlap(a: GridRect, b: GridRect): boolean {
++  return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
++}
++
++const VALID: GridValidationResult = Object.freeze({
++  valid: true,
++  reason: null,
++  conflictingIds: Object.freeze([] as string[]),
++  message: 'Posição válida.',
++});
++
++function fail(
++  reason: GridValidationReason,
++  message: string,
++  conflictingIds: readonly string[] = [],
++): GridValidationResult {
++  return { valid: false, reason, conflictingIds, message };
++}
++
++// ---------------------------------------------------------------------------
++// Dados vindos da API -> tipos da grade
++// ---------------------------------------------------------------------------
++
++/**
++ * Converte o JSON de posição do backend (`{ x, y, rotation? }`) em `GridPosition`.
++ * `rotation` ausente vira 0 (o backend aceita `undefined`). Devolve `null` se `x`/`y`
++ * não forem inteiros seguros ou se a rotação for inválida. Não valida limites.
++ */
++export function normalizeGridPosition(raw: unknown): GridPosition | null {
++  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
++  const { x, y, rotation } = raw as Record<string, unknown>;
++  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return null;
++  const normalizedRotation = rotation === undefined ? 0 : rotation;
++  if (!isValidRotation(normalizedRotation)) return null;
++  return { x: x as number, y: y as number, rotation: normalizedRotation };
++}
++
++/** Converte `config.footprint` do catálogo em `GridFootprint`, ou `null` se inválido. */
++export function normalizeFootprint(raw: unknown): GridFootprint | null {
++  if (!isValidFootprint(raw)) return null;
++  return { width: raw.width, height: raw.height };
++}
++
++/**
++ * Resolve o layout da ilha a partir dos dados do mundo, sem presumir que exista.
++ *
++ * Fonte autoritativa: `world.config.layout` — é a única que o backend usa para validar
++ * construções. `island.layout_json` NUNCA é usado como layout; só é reportado em
++ * `hasIslandLayoutJson` para que a interface possa avisar a divergência.
++ */
++export function resolveIslandLayout(
++  worldConfig: unknown,
++  islandLayoutJson?: string | null,
++): IslandLayoutResolution {
++  const config =
++    typeof worldConfig === 'object' && worldConfig !== null && !Array.isArray(worldConfig)
++      ? (worldConfig as Record<string, unknown>)
++      : null;
++  const layout = config?.layout;
++
++  if (layout === undefined || layout === null) {
++    return { status: 'missing', hasIslandLayoutJson: hasUsableLayoutJson(islandLayoutJson) };
++  }
++  if (!isValidGridConfig(layout)) {
++    return {
++      status: 'invalid',
++      reason: 'world.config.layout precisa ter width e height inteiros maiores que zero.',
++    };
++  }
++  return { status: 'configured', layout: { width: layout.width, height: layout.height } };
++}
++
++function hasUsableLayoutJson(raw: string | null | undefined): boolean {
++  if (typeof raw !== 'string' || raw.trim() === '') return false;
++  try {
++    return isValidGridConfig(JSON.parse(raw));
++  } catch {
++    return false;
++  }
++}
++
++// ---------------------------------------------------------------------------
++// API da grade
++// ---------------------------------------------------------------------------
++
++/**
++ * Cria a matriz de células, indexada `grid[y][x]`, todas sem ocupante.
++ * @throws RangeError se as dimensões não forem inteiras positivas ou excederem `MAX_GRID_CELLS`.
++ */
++export function createIslandGrid(config: IslandGridConfig): GridCell[][] {
++  if (!isValidGridConfig(config)) {
++    throw new RangeError('A grade exige width e height inteiros e maiores que zero.');
++  }
++  if (config.width * config.height > MAX_GRID_CELLS) {
++    throw new RangeError(`A grade excede o limite de ${MAX_GRID_CELLS} células.`);
++  }
++  const grid: GridCell[][] = [];
++  for (let y = 0; y < config.height; y += 1) {
++    const row: GridCell[] = [];
++    for (let x = 0; x < config.width; x += 1) {
++      row.push({ x, y, occupantId: null });
++    }
++    grid.push(row);
++  }
++  return grid;
++}
++
++/** `true` somente se TODA a área ocupada (já rotacionada) estiver dentro da grade. */
++export function isInsideGrid(
++  position: GridPosition,
++  footprint: GridFootprint,
++  config: IslandGridConfig,
++): boolean {
++  if (!isValidGridConfig(config)) return false;
++  const rect = getFootprintRect(position, footprint);
++  if (!rect) return false;
++  return rect.x0 >= 0 && rect.y0 >= 0 && rect.x1 <= config.width && rect.y1 <= config.height;
++}
++
++/**
++ * Coordenadas das células ocupadas, em ordem de linha (y externo, x interno).
++ * Devolve lista vazia para entrada inválida ou área maior que `MAX_GRID_CELLS`
++ * (use `canPlaceObject` para obter o motivo).
++ */
++export function getOccupiedCells(position: GridPosition, footprint: GridFootprint): GridCoordinate[] {
++  const rect = getFootprintRect(position, footprint);
++  if (!rect) return [];
++  if ((rect.x1 - rect.x0) * (rect.y1 - rect.y0) > MAX_GRID_CELLS) return [];
++  const cells: GridCoordinate[] = [];
++  for (let y = rect.y0; y < rect.y1; y += 1) {
++    for (let x = rect.x0; x < rect.x1; x += 1) {
++      cells.push({ x, y });
++    }
++  }
++  return cells;
++}
++
++/**
++ * Valida, nesta ordem: configuração, coordenadas inteiras, footprint, rotação, limites e colisão.
++ * Um ocupante existente com dados corrompidos bloqueia a validação (falha fechada), como o backend
++ * (`BUILDING_LAYOUT_NEEDS_REPAIR`). `excludedId` ignora um ocupante (ex.: o próprio objeto ao movê-lo).
++ */
++export function canPlaceObject(
++  position: GridPosition,
++  footprint: GridFootprint,
++  config: IslandGridConfig,
++  occupants: readonly GridOccupant[],
++  excludedId?: string,
++): GridValidationResult {
++  if (!isValidGridConfig(config)) {
++    return fail('invalid_config', 'Dimensões da grade inválidas.');
++  }
++  if (
++    typeof position !== 'object' || position === null ||
++    !Number.isSafeInteger(position.x) || !Number.isSafeInteger(position.y)
++  ) {
++    return fail('invalid_position', 'As coordenadas precisam ser números inteiros.');
++  }
++  if (!isValidFootprint(footprint)) {
++    return fail('invalid_footprint', 'O footprint precisa ter largura e altura inteiras maiores que zero.');
++  }
++  if (!isValidRotation(position.rotation)) {
++    return fail('invalid_rotation', 'A rotação precisa ser 0, 90, 180 ou 270.');
++  }
++
++  const rect = getFootprintRect(position, footprint);
++  if (!rect) {
++    return fail('invalid_position', 'Posição ou footprint inválidos.');
++  }
++  if (rect.x0 < 0 || rect.y0 < 0 || rect.x1 > config.width || rect.y1 > config.height) {
++    return fail('out_of_bounds', 'O objeto excede os limites da ilha.');
++  }
++
++  const conflictingIds: string[] = [];
++  for (const occupant of occupants) {
++    if (excludedId !== undefined && occupant.id === excludedId) continue;
++    const other = getFootprintRect(occupant.position, occupant.footprint);
++    if (!other) {
++      return fail('invalid_occupant', `O ocupante "${String(occupant.id)}" tem posição ou área inválida.`);
++    }
++    if (rectsOverlap(rect, other)) conflictingIds.push(occupant.id);
++  }
++  if (conflictingIds.length > 0) {
++    return fail('collision', 'A área já está ocupada por outro objeto.', conflictingIds);
++  }
++  return VALID;
++}
++
++/**
++ * Valida e insere. Nunca permite sobreposição nem id duplicado. Não altera a coleção recebida:
++ * devolve uma nova com cópias defensivas de posição e footprint.
++ */
++export function placeObject(
++  position: GridPosition,
++  footprint: GridFootprint,
++  config: IslandGridConfig,
++  occupants: readonly GridOccupant[],
++  object: GridObjectDescriptor,
++): PlaceObjectResult {
++  const reject = (validation: GridValidationResult): PlaceObjectResult => ({
++    placed: false,
++    occupants,
++    validation,
++  });
++
++  if (
++    typeof object !== 'object' || object === null ||
++    typeof object.id !== 'string' || object.id === '' ||
++    typeof object.kind !== 'string'
++  ) {
++    return reject(fail('invalid_object', 'O objeto precisa ter id (texto não vazio) e kind.'));
++  }
++  if (occupants.some((occupant) => occupant.id === object.id)) {
++    return reject(fail('duplicate_id', `Já existe um objeto com id "${object.id}".`));
++  }
++
++  const validation = canPlaceObject(position, footprint, config, occupants);
++  if (!validation.valid) return reject(validation);
++
++  return {
++    placed: true,
++    validation,
++    occupants: [
++      ...occupants,
++      {
++        id: object.id,
++        kind: object.kind,
++        position: { x: position.x, y: position.y, rotation: position.rotation },
++        footprint: { width: footprint.width, height: footprint.height },
++      },
++    ],
++  };
++}
++
++/**
++ * Remove somente o ocupante com o id informado. Devolve sempre uma NOVA lista; os demais
++ * ocupantes mantêm a mesma referência. Id inexistente não altera nada.
++ */
++export function removeObject(
++  objectId: string,
++  occupants: readonly GridOccupant[],
++): GridOccupant[] {
++  return occupants.filter((occupant) => occupant.id !== objectId);
++}
+diff --git a/client/src/components/game/island/island-interaction.ts b/client/src/components/game/island/island-interaction.ts
+new file mode 100644
+index 0000000..78da83c
+--- /dev/null
++++ b/client/src/components/game/island/island-interaction.ts
+@@ -0,0 +1,503 @@
++/**
++ * island-interaction.ts — lógica PURA de interação da ilha (sem React, sem react-native).
++ *
++ * O que vive aqui:
++ *  - máquina de gestos (toque, arrasto e pinça) que transforma "fotografias" dos dedos em novas
++ *    câmeras e em toques válidos, com as regras que evitam "cliques fantasmas";
++ *  - resolução de um toque em objeto/célula usando a projeção (pixel → mundo → grade);
++ *  - estado de seleção (selecionar, trocar, limpar, reconciliar quando o objeto some);
++ *  - geometria do marcador de seleção (losango) para qualquer câmera.
++ *
++ * Quem liga isto ao React Native é `use-island-interaction.ts`; quem desenha é `island-scene.tsx`.
++ *
++ * Contrato dos gestos: toda função recebe a lista COMPLETA de dedos naquele instante
++ * (`event.nativeEvent.touches`), nunca deltas. Por isso o resultado é idempotente: receber duas vezes
++ * o mesmo instantâneo (ex.: `onResponderGrant` + `onResponderStart` no primeiro toque) não muda nada.
++ *
++ * Cliques fantasmas evitados (cada regra tem teste):
++ *  1. toque que virou arrasto, mesmo que o dedo volte ao ponto de partida;
++ *  2. qualquer gesto que teve dois ou mais dedos (pinça), inclusive ao levantar um dedo de cada vez;
++ *  3. toque longo demais;
++ *  4. gesto cancelado pelo sistema (terminate) — nunca vira toque;
++ *  5. o mesmo toque entregue duas vezes em seguida, no mesmo ponto;
++ *  6. coordenadas não finitas, ou toque fora do viewport;
++ *  7. toque no mar (fora do layout da ilha): não gera célula nem seleção de objeto.
++ */
++
++import {
++  getRotatedFootprint,
++  type GridCoordinate,
++  type GridFootprint,
++  type IslandGridConfig,
++} from './island-grid.ts';
++import {
++  clampCameraToBounds,
++  decomposeAffine,
++  getFootprintAffine,
++  gridToScreen,
++  isValidCamera,
++  pickObjectAt,
++  screenToCell,
++  viewportToWorld,
++  worldToViewport,
++  zoomAt,
++  type GridPlacement,
++  type IslandCamera,
++  type IslandProjectionConfig,
++  type ScreenPoint,
++  type ViewportSize,
++  type WorldRect,
++} from './island-projection.ts';
++import type { SceneObject, SceneObjectKind, SceneRenderable } from './island-scene-model.ts';
++
++// ---------------------------------------------------------------------------
++// Configuração
++// ---------------------------------------------------------------------------
++
++export type InteractionConfig = {
++  /** Deslocamento máximo (px) para um toque continuar sendo toque; acima disso vira arrasto. */
++  slopPx: number;
++  /** Duração máxima (ms) de um toque; acima disso é um toque longo, que não seleciona. */
++  tapMaxDurationMs: number;
++  /** Dois toques no mesmo ponto em menos que isto (ms) contam como um só. */
++  duplicateTapWindowMs: number;
++  /** Distância mínima (px) entre os dedos para a pinça ter uma base de escala estável. */
++  minPinchDistancePx: number;
++};
++
++/** Valores de conveniência. NÃO foram calibrados contra o jogo original. */
++export const DEFAULT_INTERACTION_CONFIG: InteractionConfig = Object.freeze({
++  slopPx: 10,
++  tapMaxDurationMs: 500,
++  duplicateTapWindowMs: 120,
++  minPinchDistancePx: 24,
++});
++
++/** Tipos selecionáveis por padrão. */
++export const DEFAULT_SELECTABLE_KINDS: readonly SceneObjectKind[] = Object.freeze([
++  'dragon',
++  'habitat',
++  'building',
++] as const);
++
++// ---------------------------------------------------------------------------
++// Toques
++// ---------------------------------------------------------------------------
++
++/** Dedo no espaço do viewport (pixels do componente). */
++export type TouchPoint = {
++  id: number;
++  x: number;
++  y: number;
++};
++
++/** Formato mínimo de `nativeEvent.touches` (React Native e React Native Web). */
++export type RawTouch = {
++  identifier?: number;
++  locationX: number;
++  locationY: number;
++};
++
++export function toTouchPoints(touches: readonly RawTouch[] | null | undefined): TouchPoint[] {
++  if (!touches) return [];
++  return normalizeTouches(
++    touches.map((touch, index) => ({
++      id: typeof touch.identifier === 'number' ? touch.identifier : index,
++      x: touch.locationX,
++      y: touch.locationY,
++    })),
++  );
++}
++
++/** Descarta dedos com coordenadas inválidas, remove ids repetidos e ordena por id. */
++export function normalizeTouches(touches: readonly TouchPoint[]): TouchPoint[] {
++  const byId = new Map<number, TouchPoint>();
++  for (const touch of touches) {
++    if (!touch || !Number.isFinite(touch.x) || !Number.isFinite(touch.y) || !Number.isFinite(touch.id)) continue;
++    byId.set(touch.id, touch);
++  }
++  return [...byId.values()].sort((a, b) => a.id - b.id);
++}
++
++// ---------------------------------------------------------------------------
++// Máquina de gestos
++// ---------------------------------------------------------------------------
++
++export type TapRecord = { x: number; y: number; time: number };
++
++/** Toque válido, em coordenadas do viewport. */
++export type TapEvent = TapRecord;
++
++type GestureCommon = { lastTap: TapRecord | null };
++
++export type GestureState = GestureCommon &
++  (
++    | { phase: 'idle' }
++    | { phase: 'pending'; origin: TouchPoint; startTime: number; maxDistance: number }
++    | { phase: 'panning'; anchor: TouchPoint }
++    | {
++        phase: 'pinching';
++        baseCamera: IslandCamera;
++        baseDistance: number;
++        baseMidpoint: ScreenPoint;
++        ids: readonly [number, number];
++      }
++  );
++
++export type GestureContext = {
++  /** Câmera atual (a que está na tela). */
++  camera: IslandCamera;
++  viewport: ViewportSize;
++  /** Limites da ilha no espaço de mundo; `null` desliga o limite. */
++  bounds: WorldRect | null;
++  boundsPadding: number;
++  config: InteractionConfig;
++};
++
++export type GestureUpdate = {
++  state: GestureState;
++  /** Mesma referência de `ctx.camera` quando nada mudou. */
++  camera: IslandCamera;
++  /** Preenchido somente quando o gesto terminou como um toque válido. */
++  tap: TapEvent | null;
++};
++
++export function createGestureState(): GestureState {
++  return { phase: 'idle', lastTap: null };
++}
++
++/** Gesto interrompido pelo sistema: nunca vira toque. Preserva o registro anti-duplicidade. */
++export function cancelGesture(state: GestureState): GestureState {
++  return { phase: 'idle', lastTap: state.lastTap };
++}
++
++function sameCamera(a: IslandCamera, b: IslandCamera): boolean {
++  return a.zoom === b.zoom && a.centerX === b.centerX && a.centerY === b.centerY &&
++    a.minZoom === b.minZoom && a.maxZoom === b.maxZoom;
++}
++
++function applyBounds(camera: IslandCamera, ctx: GestureContext): IslandCamera {
++  return ctx.bounds ? clampCameraToBounds(camera, ctx.viewport, ctx.bounds, ctx.boundsPadding) : camera;
++}
++
++/** Arrasta a câmera: o mundo acompanha o dedo, então o centro anda no sentido oposto. */
++export function panCameraBy(
++  camera: IslandCamera,
++  deltaX: number,
++  deltaY: number,
++  ctx: Pick<GestureContext, 'viewport' | 'bounds' | 'boundsPadding'>,
++): IslandCamera {
++  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY) || (deltaX === 0 && deltaY === 0)) return camera;
++  const moved: IslandCamera = {
++    ...camera,
++    centerX: camera.centerX - deltaX / camera.zoom,
++    centerY: camera.centerY - deltaY / camera.zoom,
++  };
++  const bounded = ctx.bounds ? clampCameraToBounds(moved, ctx.viewport, ctx.bounds, ctx.boundsPadding) : moved;
++  return sameCamera(bounded, camera) ? camera : bounded;
++}
++
++function distance(a: ScreenPoint, b: ScreenPoint): number {
++  return Math.hypot(a.x - b.x, a.y - b.y);
++}
++
++function midpoint(a: ScreenPoint, b: ScreenPoint): ScreenPoint {
++  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
++}
++
++function startPinch(
++  points: readonly TouchPoint[],
++  camera: IslandCamera,
++  config: InteractionConfig,
++  lastTap: TapRecord | null,
++): GestureState {
++  const [first, second] = points;
++  return {
++    phase: 'pinching',
++    baseCamera: camera,
++    baseDistance: Math.max(distance(first, second), config.minPinchDistancePx),
++    baseMidpoint: midpoint(first, second),
++    ids: [first.id, second.id],
++    lastTap,
++  };
++}
++
++function releasePending(
++  state: Extract<GestureState, { phase: 'pending' }>,
++  time: number,
++  ctx: GestureContext,
++): GestureUpdate {
++  const { config } = ctx;
++  const idle: GestureState = { phase: 'idle', lastTap: state.lastTap };
++  const duration = time - state.startTime;
++  const eligible =
++    duration >= 0 && duration <= config.tapMaxDurationMs && state.maxDistance <= config.slopPx;
++  if (!eligible) return { state: idle, camera: ctx.camera, tap: null };
++
++  const tap: TapEvent = { x: state.origin.x, y: state.origin.y, time };
++  const last = state.lastTap;
++  const duplicate =
++    last !== null &&
++    time >= last.time &&
++    time - last.time < config.duplicateTapWindowMs &&
++    distance(last, tap) <= config.slopPx;
++  if (duplicate) return { state: idle, camera: ctx.camera, tap: null };
++
++  return { state: { phase: 'idle', lastTap: tap }, camera: ctx.camera, tap };
++}
++
++/**
++ * Avança a máquina de gestos com o instantâneo atual dos dedos.
++ *
++ * Fases: `idle` → `pending` (1 dedo, ainda pode ser toque) → `panning` (arrasto) | `pinching`
++ * (2+ dedos). `panning` e `pinching` nunca voltam a `pending`, então nunca terminam em toque.
++ * Ao cruzar `slopPx`, o arrasto começa a partir da posição ATUAL do dedo (a folga inicial é
++ * descartada), sem salto da câmera.
++ */
++export function updateGesture(
++  state: GestureState,
++  touches: readonly TouchPoint[],
++  time: number,
++  ctx: GestureContext,
++): GestureUpdate {
++  const unchanged: GestureUpdate = { state, camera: ctx.camera, tap: null };
++  if (!Number.isFinite(time)) return unchanged;
++
++  const points = normalizeTouches(touches);
++  const count = points.length;
++  const camera = ctx.camera;
++
++  switch (state.phase) {
++    case 'idle': {
++      if (count === 0) return unchanged;
++      if (count === 1) {
++        return {
++          state: { phase: 'pending', origin: points[0], startTime: time, maxDistance: 0, lastTap: state.lastTap },
++          camera,
++          tap: null,
++        };
++      }
++      return { state: startPinch(points, camera, ctx.config, state.lastTap), camera, tap: null };
++    }
++
++    case 'pending': {
++      if (count === 0) return releasePending(state, time, ctx);
++      if (count >= 2) return { state: startPinch(points, camera, ctx.config, state.lastTap), camera, tap: null };
++      const maxDistance = Math.max(state.maxDistance, distance(points[0], state.origin));
++      if (maxDistance > ctx.config.slopPx) {
++        return { state: { phase: 'panning', anchor: points[0], lastTap: state.lastTap }, camera, tap: null };
++      }
++      if (maxDistance === state.maxDistance) return unchanged;
++      return { state: { ...state, maxDistance }, camera, tap: null };
++    }
++
++    case 'panning': {
++      if (count === 0) return { state: { phase: 'idle', lastTap: state.lastTap }, camera, tap: null };
++      if (count >= 2) return { state: startPinch(points, camera, ctx.config, state.lastTap), camera, tap: null };
++      const next = panCameraBy(camera, points[0].x - state.anchor.x, points[0].y - state.anchor.y, ctx);
++      return { state: { ...state, anchor: points[0] }, camera: next, tap: null };
++    }
++
++    case 'pinching': {
++      if (count === 0) return { state: { phase: 'idle', lastTap: state.lastTap }, camera, tap: null };
++      if (count === 1) {
++        // um dedo saiu: continua como arrasto a partir do dedo que ficou (sem salto, sem toque)
++        return { state: { phase: 'panning', anchor: points[0], lastTap: state.lastTap }, camera, tap: null };
++      }
++      const first = points.find((point) => point.id === state.ids[0]);
++      const second = points.find((point) => point.id === state.ids[1]);
++      if (!first || !second) {
++        // par de dedos mudou: recomeça a pinça a partir da câmera atual
++        return { state: startPinch(points, camera, ctx.config, state.lastTap), camera, tap: null };
++      }
++      const scale = distance(first, second) / state.baseDistance;
++      const mid = midpoint(first, second);
++      // 1) zoom mantendo fixo o ponto do mundo sob o centro inicial dos dedos;
++      // 2) acompanha o deslocamento do centro dos dedos (pinça + arrasto ao mesmo tempo).
++      const zoomed = zoomAt(state.baseCamera, state.baseCamera.zoom * scale, state.baseMidpoint, ctx.viewport);
++      const followed: IslandCamera = {
++        ...zoomed,
++        centerX: zoomed.centerX - (mid.x - state.baseMidpoint.x) / zoomed.zoom,
++        centerY: zoomed.centerY - (mid.y - state.baseMidpoint.y) / zoomed.zoom,
++      };
++      const bounded = applyBounds(followed, ctx);
++      return { state, camera: sameCamera(bounded, camera) ? camera : bounded, tap: null };
++    }
++  }
++}
++
++// ---------------------------------------------------------------------------
++// Toque → objeto / célula
++// ---------------------------------------------------------------------------
++
++export type SceneSelection = {
++  /** Id único da cena (`kind:sourceId`). */
++  id: string;
++  kind: SceneObjectKind;
++  /** Id original do backend (use para abrir o painel do dragão/edifício). */
++  sourceId: number;
++};
++
++export type TapResolution =
++  | { type: 'object'; selection: SceneSelection; object: SceneObject }
++  | { type: 'object_not_selectable'; id: string }
++  | { type: 'cell'; cell: GridCoordinate }
++  | { type: 'none'; reason: 'invalid_input' | 'invalid_viewport' | 'outside_viewport' | 'outside_island' };
++
++export type TapContext = {
++  camera: IslandCamera;
++  viewport: ViewportSize;
++  projection: IslandProjectionConfig;
++  layout: IslandGridConfig;
++  /** Do fundo para o primeiro plano (saída de `buildRenderables`). */
++  renderables: readonly SceneRenderable[];
++  selectableKinds?: readonly SceneObjectKind[];
++};
++
++export function toSelection(object: SceneObject): SceneSelection {
++  return { id: object.id, kind: object.kind, sourceId: object.sourceId };
++}
++
++/**
++ * Descobre o que um toque (pixel do viewport) atingiu. Fluxo: viewport → mundo (desfaz câmera e
++ * zoom) → objeto mais à frente (footprint na grade ou caixa do sprite) → senão célula da grade.
++ * O objeto da frente ganha mesmo que não seja selecionável: ele oculta o que está atrás.
++ */
++export function resolveTap(point: ScreenPoint, ctx: TapContext): TapResolution {
++  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
++    return { type: 'none', reason: 'invalid_input' };
++  }
++  const { viewport } = ctx;
++  if (!viewport || !(viewport.width > 0) || !(viewport.height > 0) || !isValidCamera(ctx.camera)) {
++    return { type: 'none', reason: 'invalid_viewport' };
++  }
++  if (point.x < 0 || point.y < 0 || point.x > viewport.width || point.y > viewport.height) {
++    return { type: 'none', reason: 'outside_viewport' };
++  }
++
++  const world = viewportToWorld(point, ctx.camera, viewport);
++  const hitId = pickObjectAt(world, ctx.projection, ctx.renderables);
++  if (hitId !== null) {
++    const hit = ctx.renderables.find((renderable) => renderable.id === hitId);
++    if (hit) {
++      const selectable = ctx.selectableKinds ?? DEFAULT_SELECTABLE_KINDS;
++      return selectable.includes(hit.object.kind)
++        ? { type: 'object', selection: toSelection(hit.object), object: hit.object }
++        : { type: 'object_not_selectable', id: hit.id };
++    }
++  }
++
++  const cell = screenToCell(world, ctx.projection);
++  if (cell.x < 0 || cell.y < 0 || cell.x >= ctx.layout.width || cell.y >= ctx.layout.height) {
++    return { type: 'none', reason: 'outside_island' };
++  }
++  return { type: 'cell', cell };
++}
++
++// ---------------------------------------------------------------------------
++// Estado de seleção
++// ---------------------------------------------------------------------------
++
++export type SelectionChange = {
++  selection: SceneSelection | null;
++  changed: boolean;
++};
++
++/**
++ * Aplica o resultado de um toque à seleção atual:
++ *  - objeto selecionável → seleciona (tocar no já selecionado não gera mudança);
++ *  - célula vazia ou mar → limpa (se `clearOnEmptyTap`);
++ *  - objeto não selecionável ou entrada inválida → mantém.
++ */
++export function applyTapToSelection(
++  current: SceneSelection | null,
++  resolution: TapResolution,
++  options: { clearOnEmptyTap?: boolean } = {},
++): SelectionChange {
++  const clearOnEmptyTap = options.clearOnEmptyTap ?? true;
++  if (resolution.type === 'object') {
++    const changed = current?.id !== resolution.selection.id;
++    return { selection: changed ? resolution.selection : current, changed };
++  }
++  const empty =
++    resolution.type === 'cell' || (resolution.type === 'none' && resolution.reason === 'outside_island');
++  if (empty && clearOnEmptyTap && current !== null) return { selection: null, changed: true };
++  return { selection: current, changed: false };
++}
++
++/** Seleção correspondente a `selectedObjectId`, ou `null` se o objeto não está mais na cena. */
++export function reconcileSelection(
++  selectedObjectId: string | null,
++  renderables: readonly SceneRenderable[],
++): SceneSelection | null {
++  if (selectedObjectId === null) return null;
++  const found = renderables.find((renderable) => renderable.id === selectedObjectId);
++  return found ? toSelection(found.object) : null;
++}
++
++// ---------------------------------------------------------------------------
++// Marcador de seleção (losango)
++// ---------------------------------------------------------------------------
++
++/** Lado da View-base quadrada que o mapa afim deforma em paralelogramo. */
++export const MARKER_BASE_SIZE_PX = 100;
++
++/**
++ * Geometria do marcador no espaço do viewport: uma View `size × size` posicionada em
++ * (`left`, `top`) = vértice superior da área, com `transformOrigin` no canto superior esquerdo e
++ * `rotate(rotation) skewX(skewX) scaleX(scaleX) scaleY(scaleY)` (ângulos em radianos).
++ */
++export type FootprintMarker = {
++  left: number;
++  top: number;
++  size: number;
++  rotation: number;
++  skewX: number;
++  scaleX: number;
++  scaleY: number;
++};
++
++/**
++ * Marcador da área ocupada por um objeto, para qualquer câmera (pan, zoom) e rotação. Usa a mesma
++ * projeção do resto da cena, então acompanha o objeto exatamente. `null` se footprint ou rotação
++ * forem inválidos.
++ */
++export function getFootprintMarker(
++  position: GridPlacement,
++  footprint: GridFootprint,
++  projection: IslandProjectionConfig,
++  camera: IslandCamera,
++  viewport: ViewportSize,
++  size: number = MARKER_BASE_SIZE_PX,
++): FootprintMarker | null {
++  const rotated = getRotatedFootprint(footprint, position.rotation ?? 0);
++  if (!rotated) return null;
++  const parts = decomposeAffine(getFootprintAffine(rotated, projection, camera.zoom, size));
++  if (!parts) return null;
++  const top = worldToViewport(gridToScreen({ x: position.x, y: position.y }, projection), camera, viewport);
++  return { left: top.x, top: top.y, size, ...parts };
++}
++
++/** Os quatro cantos que o marcador desenha, no espaço do viewport (verificação e depuração). */
++export function getMarkerCorners(marker: FootprintMarker): {
++  top: ScreenPoint;
++  right: ScreenPoint;
++  bottom: ScreenPoint;
++  left: ScreenPoint;
++} {
++  const apply = (x: number, y: number): ScreenPoint => {
++    const scaledX = x * marker.scaleX;
++    const scaledY = y * marker.scaleY;
++    const skewedX = scaledX + Math.tan(marker.skewX) * scaledY;
++    return {
++      x: marker.left + skewedX * Math.cos(marker.rotation) - scaledY * Math.sin(marker.rotation),
++      y: marker.top + skewedX * Math.sin(marker.rotation) + scaledY * Math.cos(marker.rotation),
++    };
++  };
++  return {
++    top: apply(0, 0),
++    right: apply(marker.size, 0),
++    bottom: apply(marker.size, marker.size),
++    left: apply(0, marker.size),
++  };
++}
+diff --git a/client/src/components/game/island/island-projection.ts b/client/src/components/game/island/island-projection.ts
+new file mode 100644
+index 0000000..bc18773
+--- /dev/null
++++ b/client/src/components/game/island/island-projection.ts
+@@ -0,0 +1,500 @@
++/**
++ * island-projection.ts — projeção isométrica, câmera, profundidade e picking.
++ *
++ * Três espaços de coordenadas, nunca misturados:
++ *  1. GRADE   — células lógicas (x, y). É o que o backend guarda. Nunca depende de zoom.
++ *  2. MUNDO   — pixels da projeção SEM zoom (`gridToScreen`). Contém o desenho da ilha.
++ *  3. VIEWPORT — pixels reais do componente, depois de aplicar câmera (centro + zoom).
++ *
++ * Fórmula obrigatória (grade → mundo):
++ *   screenX = originX + (x - y) * (tileWidth  / 2)
++ *   screenY = originY + (x + y) * (tileHeight / 2)
++ *
++ * Com essa fórmula, o ponto inteiro (x, y) é o VÉRTICE SUPERIOR do losango da célula
++ * (x, y). A célula cobre [x, x + 1) × [y, y + 1) no espaço contínuo da grade, e seu centro
++ * visual é `gridToScreen({ x: x + 0.5, y: y + 0.5 })`.
++ *
++ * Tudo aqui é puro. As funções de projeção NÃO validam a configuração a cada chamada
++ * (caminho quente de renderização); chame `validateProjectionConfig` uma vez ao receber a
++ * configuração. As inversas (`screenToGrid` e derivadas) lançam RangeError com configuração
++ * inválida, para nunca devolver Infinity/NaN silenciosamente.
++ */
++
++import { getRotatedFootprint, type GridCoordinate, type GridFootprint, type GridRotation } from './island-grid.ts';
++
++// ---------------------------------------------------------------------------
++// Tipos
++// ---------------------------------------------------------------------------
++
++export type IslandProjectionConfig = {
++  tileWidth: number;
++  tileHeight: number;
++  originX: number;
++  originY: number;
++};
++
++export type ProjectionValidationResult = {
++  valid: boolean;
++  errors: readonly string[];
++};
++
++/** Ponto em pixels (espaço de mundo ou de viewport, conforme o contexto). */
++export type ScreenPoint = {
++  x: number;
++  y: number;
++};
++
++/** Ponto CONTÍNUO da grade (aceita frações; usado por `screenToGrid` e por dragões). */
++export type GridPoint = {
++  x: number;
++  y: number;
++};
++
++export type GridPlacement = GridPoint & {
++  /** Ausente equivale a 0. */
++  rotation?: GridRotation;
++};
++
++export type WorldRect = {
++  x: number;
++  y: number;
++  width: number;
++  height: number;
++};
++
++export type ScreenBounds = {
++  minX: number;
++  minY: number;
++  maxX: number;
++  maxY: number;
++  width: number;
++  height: number;
++  center: ScreenPoint;
++  /** Vértices do losango/paralelogramo ocupado, no espaço de mundo. */
++  vertices: { top: ScreenPoint; right: ScreenPoint; bottom: ScreenPoint; left: ScreenPoint };
++};
++
++export type ViewportSize = {
++  width: number;
++  height: number;
++};
++
++export type IslandCamera = {
++  zoom: number;
++  minZoom: number;
++  maxZoom: number;
++  /** Ponto do espaço de MUNDO que fica no centro do viewport. */
++  centerX: number;
++  centerY: number;
++};
++
++// ---------------------------------------------------------------------------
++// Projeção
++// ---------------------------------------------------------------------------
++
++const EPSILON = 1e-9;
++
++/** Normaliza -0 para 0 (evita `-0` em comparações profundas e na interface). */
++function noNegativeZero(value: number): number {
++  return value === 0 ? 0 : value;
++}
++
++export function validateProjectionConfig(config: unknown): ProjectionValidationResult {
++  const errors: string[] = [];
++  if (typeof config !== 'object' || config === null) {
++    return { valid: false, errors: ['A configuração de projeção precisa ser um objeto.'] };
++  }
++  const { tileWidth, tileHeight, originX, originY } = config as Record<string, unknown>;
++  if (typeof tileWidth !== 'number' || !Number.isFinite(tileWidth) || tileWidth <= 0) {
++    errors.push('tileWidth precisa ser um número finito maior que zero.');
++  }
++  if (typeof tileHeight !== 'number' || !Number.isFinite(tileHeight) || tileHeight <= 0) {
++    errors.push('tileHeight precisa ser um número finito maior que zero.');
++  }
++  if (typeof originX !== 'number' || !Number.isFinite(originX)) {
++    errors.push('originX precisa ser um número finito.');
++  }
++  if (typeof originY !== 'number' || !Number.isFinite(originY)) {
++    errors.push('originY precisa ser um número finito.');
++  }
++  return { valid: errors.length === 0, errors };
++}
++
++function assertProjectionConfig(config: IslandProjectionConfig): void {
++  const result = validateProjectionConfig(config);
++  if (!result.valid) throw new RangeError(`Projeção inválida: ${result.errors.join(' ')}`);
++}
++
++/** Grade → mundo. Aceita pontos contínuos; `GridPosition` serve (rotation é ignorada). */
++export function gridToScreen(position: GridPoint, config: IslandProjectionConfig): ScreenPoint {
++  return {
++    x: config.originX + (position.x - position.y) * (config.tileWidth / 2),
++    y: config.originY + (position.x + position.y) * (config.tileHeight / 2),
++  };
++}
++
++/** Mundo → grade contínua (inversa exata de `gridToScreen`). */
++export function screenToGrid(point: ScreenPoint, config: IslandProjectionConfig): GridPoint {
++  assertProjectionConfig(config);
++  const u = (point.x - config.originX) / (config.tileWidth / 2);
++  const v = (point.y - config.originY) / (config.tileHeight / 2);
++  return { x: (u + v) / 2, y: (v - u) / 2 };
++}
++
++/**
++ * Ponto inteiro da grade mais próximo (arredondamento), ou seja, o vértice superior de
++ * célula mais próximo. Para saber QUAL CÉLULA foi tocada use `screenToCell`.
++ */
++export function screenToNearestGrid(point: ScreenPoint, config: IslandProjectionConfig): GridCoordinate {
++  const grid = screenToGrid(point, config);
++  return { x: noNegativeZero(Math.round(grid.x)), y: noNegativeZero(Math.round(grid.y)) };
++}
++
++/**
++ * Célula (inteira) que CONTÉM o ponto — a que serve para toque/clique. Usa `floor` com uma
++ * tolerância de 1e-9 para que a projeção de um vértice exato não caia na célula vizinha por
++ * erro de ponto flutuante.
++ */
++export function screenToCell(point: ScreenPoint, config: IslandProjectionConfig): GridCoordinate {
++  const grid = screenToGrid(point, config);
++  return { x: snapFloor(grid.x), y: snapFloor(grid.y) };
++}
++
++function snapFloor(value: number): number {
++  const nearest = Math.round(value);
++  return noNegativeZero(Math.abs(value - nearest) < EPSILON ? nearest : Math.floor(value));
++}
++
++/**
++ * Região visual ocupada por um objeto: o paralelogramo da área (já rotacionada) projetado,
++ * mais a caixa envolvente. Cálculo exato (vértices projetados), sem aproximações.
++ * @throws RangeError se footprint ou rotação forem inválidos.
++ */
++export function gridToScreenBounds(
++  position: GridPlacement,
++  footprint: GridFootprint,
++  config: IslandProjectionConfig,
++): ScreenBounds {
++  const rotated = getRotatedFootprint(footprint, position.rotation ?? 0);
++  if (!rotated) throw new RangeError('Footprint ou rotação inválidos.');
++
++  const top = gridToScreen({ x: position.x, y: position.y }, config);
++  const right = gridToScreen({ x: position.x + rotated.width, y: position.y }, config);
++  const bottom = gridToScreen({ x: position.x + rotated.width, y: position.y + rotated.height }, config);
++  const left = gridToScreen({ x: position.x, y: position.y + rotated.height }, config);
++
++  const minX = Math.min(top.x, right.x, bottom.x, left.x);
++  const maxX = Math.max(top.x, right.x, bottom.x, left.x);
++  const minY = Math.min(top.y, right.y, bottom.y, left.y);
++  const maxY = Math.max(top.y, right.y, bottom.y, left.y);
++
++  return {
++    minX,
++    minY,
++    maxX,
++    maxY,
++    width: maxX - minX,
++    height: maxY - minY,
++    center: gridToScreen(
++      { x: position.x + rotated.width / 2, y: position.y + rotated.height / 2 },
++      config,
++    ),
++    vertices: { top, right, bottom, left },
++  };
++}
++
++/**
++ * Mapa linear 2×2 de uma View-base quadrada (`baseSize` px de lado) para a área ocupada na tela:
++ * x' = a·x + c·y;  y' = b·x + d·y. A coluna (a, b) é a imagem do eixo +x da grade e a coluna
++ * (c, d) a do eixo +y, já com o zoom aplicado. `rotated` é o footprint depois da rotação.
++ */
++export type Affine2D = { a: number; b: number; c: number; d: number };
++
++export function getFootprintAffine(
++  rotated: GridFootprint,
++  config: IslandProjectionConfig,
++  zoom: number,
++  baseSize: number,
++): Affine2D {
++  const halfWidth = (config.tileWidth / 2) * zoom;
++  const halfHeight = (config.tileHeight / 2) * zoom;
++  return {
++    a: (halfWidth * rotated.width) / baseSize,
++    b: (halfHeight * rotated.width) / baseSize,
++    c: (-halfWidth * rotated.height) / baseSize,
++    d: (halfHeight * rotated.height) / baseSize,
++  };
++}
++
++/** M = rotate(rotation) · skewX(skewX) · scale(scaleX, scaleY); ângulos em radianos. */
++export type AffineDecomposition = {
++  rotation: number;
++  skewX: number;
++  scaleX: number;
++  scaleY: number;
++};
++
++/**
++ * Decompõe um mapa linear sem reflexão em rotate/skewX/scale (decomposição QR). Existe porque
++ * `transform: [{ matrix }]` é traduzido pela React Native Web para um `matrix()` CSS inválido
++ * (16 valores); rotate, skewX e scale funcionam igual no Android e na Web. Devolve `null` para
++ * mapas degenerados ou com reflexão.
++ */
++export function decomposeAffine({ a, b, c, d }: Affine2D): AffineDecomposition | null {
++  const determinant = a * d - b * c;
++  const scaleX = Math.hypot(a, b);
++  if (!(scaleX > 0) || !(determinant > 0) || !Number.isFinite(determinant)) return null;
++  return {
++    rotation: Math.atan2(b, a),
++    skewX: Math.atan((a * c + b * d) / determinant),
++    scaleX,
++    scaleY: determinant / scaleX,
++  };
++}
++
++/** Retângulo de mundo que contém a ilha inteira (a grade `layout` a partir de 0,0). */
++export function getIslandWorldBounds(
++  layout: GridFootprint,
++  config: IslandProjectionConfig,
++): WorldRect {
++  const bounds = gridToScreenBounds({ x: 0, y: 0, rotation: 0 }, layout, config);
++  return { x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height };
++}
++
++// ---------------------------------------------------------------------------
++// Câmera (zoom e centro vivem aqui; a grade nunca os vê)
++// ---------------------------------------------------------------------------
++
++/** Valores iniciais de conveniência. NÃO são calibrados contra o jogo original. */
++export const DEFAULT_MIN_ZOOM = 0.5;
++export const DEFAULT_MAX_ZOOM = 3;
++export const DEFAULT_ZOOM_STEP = 1.25;
++
++export function clampZoom(zoom: number, minZoom: number, maxZoom: number): number {
++  if (!Number.isFinite(zoom)) return minZoom;
++  return Math.min(maxZoom, Math.max(minZoom, zoom));
++}
++
++export function isValidCamera(camera: unknown): camera is IslandCamera {
++  if (typeof camera !== 'object' || camera === null) return false;
++  const { zoom, minZoom, maxZoom, centerX, centerY } = camera as Record<string, unknown>;
++  return (
++    typeof zoom === 'number' && Number.isFinite(zoom) &&
++    typeof minZoom === 'number' && Number.isFinite(minZoom) && minZoom > 0 &&
++    typeof maxZoom === 'number' && Number.isFinite(maxZoom) && maxZoom >= minZoom &&
++    zoom >= minZoom && zoom <= maxZoom &&
++    typeof centerX === 'number' && Number.isFinite(centerX) &&
++    typeof centerY === 'number' && Number.isFinite(centerY)
++  );
++}
++
++/**
++ * Cria uma câmera válida. O zoom inicial é limitado a [minZoom, maxZoom].
++ * @throws RangeError se os limites ou o centro forem inválidos.
++ */
++export function createIslandCamera(init: Partial<IslandCamera> = {}): IslandCamera {
++  const minZoom = init.minZoom ?? DEFAULT_MIN_ZOOM;
++  const maxZoom = init.maxZoom ?? DEFAULT_MAX_ZOOM;
++  const centerX = init.centerX ?? 0;
++  const centerY = init.centerY ?? 0;
++  if (!Number.isFinite(minZoom) || minZoom <= 0 || !Number.isFinite(maxZoom) || maxZoom < minZoom) {
++    throw new RangeError('minZoom precisa ser > 0 e maxZoom >= minZoom.');
++  }
++  if (!Number.isFinite(centerX) || !Number.isFinite(centerY)) {
++    throw new RangeError('O centro da câmera precisa ser finito.');
++  }
++  return {
++    zoom: clampZoom(init.zoom ?? 1, minZoom, maxZoom),
++    minZoom,
++    maxZoom,
++    centerX,
++    centerY,
++  };
++}
++
++/** Novo zoom limitado aos extremos da câmera. Entrada não finita devolve a câmera sem mudança. */
++export function setZoom(camera: IslandCamera, zoom: number): IslandCamera {
++  if (!Number.isFinite(zoom)) return { ...camera };
++  return { ...camera, zoom: clampZoom(zoom, camera.minZoom, camera.maxZoom) };
++}
++
++export function zoomIn(camera: IslandCamera, step: number = DEFAULT_ZOOM_STEP): IslandCamera {
++  return setZoom(camera, camera.zoom * step);
++}
++
++export function zoomOut(camera: IslandCamera, step: number = DEFAULT_ZOOM_STEP): IslandCamera {
++  return setZoom(camera, camera.zoom / step);
++}
++
++/** Mundo → viewport. */
++export function worldToViewport(point: ScreenPoint, camera: IslandCamera, viewport: ViewportSize): ScreenPoint {
++  return {
++    x: (point.x - camera.centerX) * camera.zoom + viewport.width / 2,
++    y: (point.y - camera.centerY) * camera.zoom + viewport.height / 2,
++  };
++}
++
++/** Viewport → mundo (inversa exata de `worldToViewport`). */
++export function viewportToWorld(point: ScreenPoint, camera: IslandCamera, viewport: ViewportSize): ScreenPoint {
++  return {
++    x: (point.x - viewport.width / 2) / camera.zoom + camera.centerX,
++    y: (point.y - viewport.height / 2) / camera.zoom + camera.centerY,
++  };
++}
++
++/**
++ * Muda o zoom mantendo fixo o ponto do mundo que está sob `anchor` (pixel do viewport).
++ * É a operação que um gesto de pinça vai chamar; a mesma função serve para botões de zoom
++ * passando o centro do viewport como âncora.
++ */
++export function zoomAt(
++  camera: IslandCamera,
++  zoom: number,
++  anchor: ScreenPoint,
++  viewport: ViewportSize,
++): IslandCamera {
++  if (!Number.isFinite(zoom)) return { ...camera };
++  const anchored = viewportToWorld(anchor, camera, viewport);
++  const nextZoom = clampZoom(zoom, camera.minZoom, camera.maxZoom);
++  return {
++    ...camera,
++    zoom: nextZoom,
++    centerX: anchored.x - (anchor.x - viewport.width / 2) / nextZoom,
++    centerY: anchored.y - (anchor.y - viewport.height / 2) / nextZoom,
++  };
++}
++
++/**
++ * Mantém a área visível dentro da ilha (`bounds` + `padding`, em pixels de mundo). Se a
++ * ilha, naquele eixo, cabe inteira no viewport, a câmera centraliza a ilha nesse eixo.
++ */
++export function clampCameraToBounds(
++  camera: IslandCamera,
++  viewport: ViewportSize,
++  bounds: WorldRect,
++  padding = 0,
++): IslandCamera {
++  if (!(viewport.width > 0) || !(viewport.height > 0)) return { ...camera };
++  const clampAxis = (center: number, start: number, size: number, viewSize: number): number => {
++    const lo = start - padding;
++    const hi = start + size + padding;
++    const half = viewSize / (2 * camera.zoom);
++    if (hi - lo <= 2 * half) return (lo + hi) / 2;
++    return Math.min(hi - half, Math.max(lo + half, center));
++  };
++  return {
++    ...camera,
++    centerX: clampAxis(camera.centerX, bounds.x, bounds.width, viewport.width),
++    centerY: clampAxis(camera.centerY, bounds.y, bounds.height, viewport.height),
++  };
++}
++
++// ---------------------------------------------------------------------------
++// Profundidade de renderização (≠ coordenada lógica)
++// ---------------------------------------------------------------------------
++
++export type DepthSortable = {
++  id: string;
++  position: GridPlacement;
++  footprint: GridFootprint;
++  /** Camadas menores são desenhadas antes (ex.: chão = 0, objetos em pé = 1). Padrão 0. */
++  layer?: number;
++  /** Ajuste fino somado à profundidade (ponto de ancoragem visual do sprite). Padrão 0. */
++  depthBias?: number;
++};
++
++/** Profundidade básica do briefing: `x + y`. */
++export function getIsometricDepth(position: GridPoint): number {
++  return position.x + position.y;
++}
++
++/**
++ * Profundidade da CÉLULA MAIS À FRENTE do objeto: (x + w − 1) + (y + h − 1), com o footprint
++ * já rotacionado. Para 1×1 é exatamente `x + y`. Objetos grandes precisam disso: um prédio
++ * 6×1 em (0,2) tem âncora 2, mas sua ponta da frente está em profundidade 7 — usar só a
++ * âncora o desenharia por baixo de objetos que estão atrás dele.
++ */
++export function getFootprintFrontDepth(position: GridPlacement, footprint: GridFootprint): number {
++  const rotated = getRotatedFootprint(footprint, position.rotation ?? 0) ?? { width: 1, height: 1 };
++  return position.x + rotated.width - 1 + (position.y + rotated.height - 1);
++}
++
++/**
++ * Ordem total e determinística (menor = desenhado primeiro / mais ao fundo):
++ *   1. `layer`;  2. profundidade da frente + `depthBias`;  3. profundidade da âncora (x + y);
++ *   4. `x`;  5. `id` (comparação de código, sem locale).
++ */
++export function compareByDepth(a: DepthSortable, b: DepthSortable): number {
++  const layer = (a.layer ?? 0) - (b.layer ?? 0);
++  if (layer !== 0) return layer;
++
++  const depthA = getFootprintFrontDepth(a.position, a.footprint) + (a.depthBias ?? 0);
++  const depthB = getFootprintFrontDepth(b.position, b.footprint) + (b.depthBias ?? 0);
++  if (depthA !== depthB) return depthA - depthB;
++
++  const anchor = getIsometricDepth(a.position) - getIsometricDepth(b.position);
++  if (anchor !== 0) return anchor;
++
++  if (a.position.x !== b.position.x) return a.position.x - b.position.x;
++  if (a.id === b.id) return 0;
++  return a.id < b.id ? -1 : 1;
++}
++
++/**
++ * Cópia ordenada do fundo para a frente. Não altera a lista nem os objetos recebidos.
++ * Limitação: ordenação por chave escalar é a heurística padrão para isometria com grade,
++ * correta para objetos que não se sobrepõem na grade; não resolve ciclos de oclusão
++ * entre sprites altos e largos (isso exigiria ordenação topológica).
++ */
++export function sortByDepth<T extends DepthSortable>(items: readonly T[]): T[] {
++  return [...items].sort(compareByDepth);
++}
++
++// ---------------------------------------------------------------------------
++// Picking (toque → objeto), 100% matemático e independente do sprite
++// ---------------------------------------------------------------------------
++
++export type PickCandidate = {
++  id: string;
++  position: GridPlacement;
++  footprint: GridFootprint;
++  /** Retângulo do sprite no espaço de MUNDO, se houver sprite carregado. */
++  spriteRect?: WorldRect | null;
++};
++
++export function isPointInWorldRect(point: ScreenPoint, rect: WorldRect): boolean {
++  return (
++    point.x >= rect.x && point.x <= rect.x + rect.width &&
++    point.y >= rect.y && point.y <= rect.y + rect.height
++  );
++}
++
++/**
++ * Objeto tocado em `worldPoint`. `candidatesBackToFront` deve vir de `sortByDepth`: a busca
++ * percorre do primeiro plano para o fundo e devolve o primeiro acerto. Há acerto se o ponto
++ * está dentro da área do footprint na grade OU dentro do retângulo do sprite.
++ *
++ * Limitação: o retângulo do sprite é uma caixa, não o contorno de pixels; cantos
++ * transparentes de um sprite de primeiro plano também capturam o toque.
++ */
++export function pickObjectAt(
++  worldPoint: ScreenPoint,
++  config: IslandProjectionConfig,
++  candidatesBackToFront: readonly PickCandidate[],
++): string | null {
++  const grid = screenToGrid(worldPoint, config);
++  for (let index = candidatesBackToFront.length - 1; index >= 0; index -= 1) {
++    const candidate = candidatesBackToFront[index];
++    const rotated = getRotatedFootprint(candidate.footprint, candidate.position.rotation ?? 0);
++    if (rotated) {
++      const { x, y } = candidate.position;
++      if (grid.x >= x && grid.x < x + rotated.width && grid.y >= y && grid.y < y + rotated.height) {
++        return candidate.id;
++      }
++    }
++    if (candidate.spriteRect && isPointInWorldRect(worldPoint, candidate.spriteRect)) {
++      return candidate.id;
++    }
++  }
++  return null;
++}
+diff --git a/client/src/components/game/island/island-scene-model.ts b/client/src/components/game/island/island-scene-model.ts
+new file mode 100644
+index 0000000..e51a5a8
+--- /dev/null
++++ b/client/src/components/game/island/island-scene-model.ts
+@@ -0,0 +1,442 @@
++/**
++ * island-scene-model.ts — modelo puro da cena (sem React, sem react-native em runtime).
++ *
++ * Existe separado de `island-scene.tsx` para que tudo o que não é desenho possa ser testado com o
++ * runner nativo do projeto (`node --test`), que não consegue carregar JSX nem react-native.
++ *
++ * Fonte de verdade: o backend. Nada aqui guarda ou inventa posições:
++ *  - edifícios: `world.buildings[].position` + `config.footprint` (catálogo);
++ *  - habitats: o backend NÃO dá posição ao habitat; ele ocupa a área do edifício
++ *    `building_id`, então a cena o desenha na posição desse edifício;
++ *  - dragões: o backend só informa o habitat (`world_habitat_id`). A posição de cada dragão é um
++ *    "slot" de APRESENTAÇÃO derivado de forma determinística dentro da área do habitat; não é
++ *    persistida e não é uma regra de jogo.
++ */
++
++import type { ImageSourcePropType } from 'react-native';
++
++import type { OwnedDragon, WorldBuilding, WorldResponse } from '@/lib/types';
++import {
++  getOccupiedCells,
++  getRotatedFootprint,
++  isInsideGrid,
++  isValidGridConfig,
++  normalizeFootprint,
++  normalizeGridPosition,
++  resolveIslandLayout,
++  type GridFootprint,
++  type GridPosition,
++  type IslandGridConfig,
++  type IslandLayoutResolution,
++} from './island-grid.ts';
++import {
++  gridToScreen,
++  sortByDepth,
++  type DepthSortable,
++  type GridPoint,
++  type IslandProjectionConfig,
++  type ScreenPoint,
++  type WorldRect,
++} from './island-projection.ts';
++
++// ---------------------------------------------------------------------------
++// Tipos dos objetos de cena (não alteram os tipos da API)
++// ---------------------------------------------------------------------------
++
++export type SceneObjectKind = 'building' | 'habitat' | 'dragon';
++
++type SceneObjectBase = {
++  /** Único em toda a cena: `${kind}:${sourceId}`. Ids de tabelas diferentes não colidem. */
++  id: string;
++  /** Id numérico original do backend. Nunca é alterado. */
++  sourceId: number;
++  /** Chave entregue ao resolvedor de sprites (ex.: `building_key` ou `dragon_id`). */
++  spriteKey: string;
++  /** Camada de desenho. Padrão: habitat = chão (0); edifício e dragão = em pé (1). */
++  layer?: number;
++  /** Ajuste fino de profundidade para o ponto de ancoragem visual do sprite. */
++  depthBias?: number;
++};
++
++export type SceneBuilding = SceneObjectBase & {
++  kind: 'building';
++  position: GridPosition;
++  footprint: GridFootprint;
++  level: number;
++  state: WorldBuilding['state'];
++};
++
++export type SceneHabitat = SceneObjectBase & {
++  kind: 'habitat';
++  position: GridPosition;
++  footprint: GridFootprint;
++  buildingId: number;
++  element: string;
++  capacity: number;
++  dragonsCount: number;
++  level: number;
++  state: WorldBuilding['state'];
++};
++
++export type SceneDragon = SceneObjectBase & {
++  kind: 'dragon';
++  /** Ponto contínuo da grade (slot de apresentação). */
++  position: GridPoint;
++  /** Padrão 1×1. */
++  footprint?: GridFootprint;
++  habitatId: number;
++  element: string;
++  level: number;
++};
++
++export type SceneObject = SceneBuilding | SceneHabitat | SceneDragon;
++
++// ---------------------------------------------------------------------------
++// Sprites (a cena não possui nenhum; recebe do registro real por injeção)
++// ---------------------------------------------------------------------------
++
++export type SceneSprite = {
++  source: ImageSourcePropType;
++  /** Tamanho do arquivo de imagem, em pixels. */
++  width: number;
++  height: number;
++  /**
++   * Pixel DA IMAGEM que fica sobre o ponto de apoio do objeto (centro da área ocupada na grade).
++   * É dado de calibração do registro de sprites; a cena não presume valor nenhum.
++   */
++  anchorX: number;
++  anchorY: number;
++  /** Escala imagem → mundo. Padrão 1. */
++  scale?: number;
++};
++
++/** Entrega o sprite de um objeto ou `null` se ainda não existe. Deve ser estável (useCallback). */
++export type SpriteResolver = (object: SceneObject) => SceneSprite | null;
++
++// ---------------------------------------------------------------------------
++// Diagnósticos
++// ---------------------------------------------------------------------------
++
++export type SceneDiagnosticCode =
++  | 'invalid_geometry'
++  | 'missing_position'
++  | 'out_of_bounds'
++  | 'duplicate_id'
++  | 'missing_sprite'
++  | 'invalid_sprite'
++  | 'habitat_without_building';
++
++export type SceneDiagnostic = {
++  objectId: string;
++  code: SceneDiagnosticCode;
++  message: string;
++};
++
++// ---------------------------------------------------------------------------
++// Renderáveis
++// ---------------------------------------------------------------------------
++
++export const SCENE_LAYER_GROUND = 0;
++export const SCENE_LAYER_STANDING = 1;
++
++export function getDefaultLayer(kind: SceneObjectKind): number {
++  return kind === 'habitat' ? SCENE_LAYER_GROUND : SCENE_LAYER_STANDING;
++}
++
++export type SceneRenderable = DepthSortable & {
++  object: SceneObject;
++  /** Ponto de MUNDO onde o objeto "pisa": centro da área ocupada. */
++  groundPoint: ScreenPoint;
++  sprite: SceneSprite | null;
++  /** Retângulo do sprite em coordenadas de MUNDO (sem zoom). */
++  spriteRect: WorldRect | null;
++};
++
++function isValidSprite(sprite: SceneSprite): boolean {
++  const scale = sprite.scale ?? 1;
++  return (
++    Number.isFinite(sprite.width) && sprite.width > 0 &&
++    Number.isFinite(sprite.height) && sprite.height > 0 &&
++    Number.isFinite(sprite.anchorX) && Number.isFinite(sprite.anchorY) &&
++    Number.isFinite(scale) && scale > 0
++  );
++}
++
++export type BuildRenderablesInput = {
++  layout: IslandGridConfig;
++  projection: IslandProjectionConfig;
++  objects: readonly SceneObject[];
++  resolveSprite: SpriteResolver;
++};
++
++export type BuildRenderablesResult = {
++  /** Do fundo para o primeiro plano. */
++  renderables: SceneRenderable[];
++  diagnostics: SceneDiagnostic[];
++};
++
++/**
++ * Converte objetos lógicos em renderáveis ordenados por profundidade. Não altera nenhum objeto:
++ * a posição lógica é lida e jamais reescrita. Objetos com geometria malformada ou id repetido não
++ * são desenhados (e geram diagnóstico); objeto fora dos limites é desenhado e sinalizado.
++ */
++export function buildRenderables(input: BuildRenderablesInput): BuildRenderablesResult {
++  const { layout, projection, objects, resolveSprite } = input;
++  const diagnostics: SceneDiagnostic[] = [];
++  const seen = new Set<string>();
++  const items: SceneRenderable[] = [];
++
++  for (const object of objects) {
++    if (seen.has(object.id)) {
++      diagnostics.push({
++        objectId: object.id,
++        code: 'duplicate_id',
++        message: 'Id repetido na cena; a segunda ocorrência não foi desenhada.',
++      });
++      continue;
++    }
++    seen.add(object.id);
++
++    const geometry = resolveGeometry(object, layout);
++    if (!geometry) {
++      diagnostics.push({
++        objectId: object.id,
++        code: 'invalid_geometry',
++        message: 'Posição, área ou rotação inválidas; o objeto não foi desenhado.',
++      });
++      continue;
++    }
++    if (!geometry.insideLayout) {
++      diagnostics.push({
++        objectId: object.id,
++        code: 'out_of_bounds',
++        message: 'O objeto está fora dos limites do layout da ilha.',
++      });
++    }
++
++    const groundPoint = gridToScreen(
++      {
++        x: geometry.position.x + geometry.rotated.width / 2,
++        y: geometry.position.y + geometry.rotated.height / 2,
++      },
++      projection,
++    );
++
++    let sprite = resolveSprite(object);
++    if (sprite === null) {
++      diagnostics.push({
++        objectId: object.id,
++        code: 'missing_sprite',
++        message: 'Sem sprite no registro; apenas a área lógica existe.',
++      });
++    } else if (!isValidSprite(sprite)) {
++      diagnostics.push({
++        objectId: object.id,
++        code: 'invalid_sprite',
++        message: 'Sprite com dimensões ou âncora inválidas; não foi desenhado.',
++      });
++      sprite = null;
++    }
++
++    const scale = sprite?.scale ?? 1;
++    items.push({
++      id: object.id,
++      position: geometry.position,
++      footprint: geometry.footprint,
++      layer: object.layer ?? getDefaultLayer(object.kind),
++      depthBias: object.depthBias ?? 0,
++      object,
++      groundPoint,
++      sprite,
++      spriteRect: sprite
++        ? {
++            x: groundPoint.x - sprite.anchorX * scale,
++            y: groundPoint.y - sprite.anchorY * scale,
++            width: sprite.width * scale,
++            height: sprite.height * scale,
++          }
++        : null,
++    });
++  }
++
++  return { renderables: sortByDepth(items), diagnostics };
++}
++
++type ResolvedGeometry = {
++  position: GridPosition | (GridPoint & { rotation: 0 });
++  footprint: GridFootprint;
++  rotated: GridFootprint;
++  insideLayout: boolean;
++};
++
++function resolveGeometry(object: SceneObject, layout: IslandGridConfig): ResolvedGeometry | null {
++  if (!isValidGridConfig(layout)) return null;
++
++  if (object.kind === 'dragon') {
++    const x = object.position?.x;
++    const y = object.position?.y;
++    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null;
++    const footprint = object.footprint ?? { width: 1, height: 1 };
++    const rotated = getRotatedFootprint(footprint, 0);
++    if (!rotated) return null;
++    return {
++      position: { x, y, rotation: 0 },
++      footprint,
++      rotated,
++      insideLayout: x >= 0 && y >= 0 && x + rotated.width <= layout.width && y + rotated.height <= layout.height,
++    };
++  }
++
++  const rotated = getRotatedFootprint(object.footprint, object.position?.rotation);
++  if (!rotated || !Number.isSafeInteger(object.position.x) || !Number.isSafeInteger(object.position.y)) {
++    return null;
++  }
++  return {
++    position: object.position,
++    footprint: object.footprint,
++    rotated,
++    insideLayout: isInsideGrid(object.position, object.footprint, layout),
++  };
++}
++
++// ---------------------------------------------------------------------------
++// Backend → modelo de cena
++// ---------------------------------------------------------------------------
++
++export type SceneModel = {
++  layout: IslandLayoutResolution;
++  buildings: SceneBuilding[];
++  habitats: SceneHabitat[];
++  dragons: SceneDragon[];
++  diagnostics: SceneDiagnostic[];
++};
++
++/**
++ * Monta a cena a partir do `WorldResponse` e dos dragões do jogador, sem criar uma segunda fonte
++ * de posições. Sem `world.config.layout` válido o modelo vem vazio e `layout` explica o motivo
++ * (`missing` ou `invalid`): o chamador decide como avisar o usuário.
++ */
++export function createSceneModelFromWorld(
++  world: WorldResponse,
++  ownedDragons: readonly OwnedDragon[],
++): SceneModel {
++  const layout = resolveIslandLayout(world.world.config, world.island?.layout_json);
++  const model: SceneModel = { layout, buildings: [], habitats: [], dragons: [], diagnostics: [] };
++  if (layout.status !== 'configured' || !world.island) return model;
++
++  const habitatRowByBuildingId = new Map<number, WorldResponse['habitats'][number]>();
++  for (const row of world.habitats) {
++    if (row.building_id !== null && row.building_id !== undefined) {
++      habitatRowByBuildingId.set(row.building_id, row);
++    }
++  }
++
++  const placedBuildingIds = new Set<number>();
++  for (const building of world.buildings) {
++    const id = `building:${building.id}`;
++    const position = normalizeGridPosition(building.position);
++    if (!position) {
++      model.diagnostics.push({
++        objectId: id,
++        code: 'missing_position',
++        message: 'A construção não tem posição válida no backend; não foi desenhada.',
++      });
++      continue;
++    }
++    const footprint = normalizeFootprint(building.config?.footprint);
++    if (!footprint) {
++      model.diagnostics.push({
++        objectId: id,
++        code: 'invalid_geometry',
++        message: 'O catálogo da construção não define um footprint válido; não foi desenhada.',
++      });
++      continue;
++    }
++    placedBuildingIds.add(building.id);
++
++    const habitatRow = habitatRowByBuildingId.get(building.id);
++    if (habitatRow) {
++      model.habitats.push({
++        kind: 'habitat',
++        id: `habitat:${habitatRow.id}`,
++        sourceId: habitatRow.id,
++        spriteKey: building.building_key ?? habitatRow.building_key ?? '',
++        position,
++        footprint,
++        buildingId: building.id,
++        element: habitatRow.element,
++        capacity: habitatRow.capacity,
++        dragonsCount: habitatRow.dragons_count,
++        level: building.level,
++        state: building.state,
++      });
++    } else {
++      model.buildings.push({
++        kind: 'building',
++        id,
++        sourceId: building.id,
++        spriteKey: building.building_key ?? '',
++        position,
++        footprint,
++        level: building.level,
++        state: building.state,
++      });
++    }
++  }
++
++  for (const row of world.habitats) {
++    if (row.building_id === null || row.building_id === undefined || !placedBuildingIds.has(row.building_id)) {
++      model.diagnostics.push({
++        objectId: `habitat:${row.id}`,
++        code: 'habitat_without_building',
++        message: 'O habitat não está ligado a uma construção posicionada; não foi desenhado.',
++      });
++    }
++  }
++
++  model.dragons.push(...deriveDragonSlots(model.habitats, ownedDragons));
++  return model;
++}
++
++/**
++ * Distribui os dragões de cada habitat pelas células da área do habitat, em ordem de
++ * `ownership_id` (determinístico). Mais dragões que células reaproveitam as células em rodízio.
++ * Dragão sem habitat não aparece na ilha.
++ */
++export function deriveDragonSlots(
++  habitats: readonly SceneHabitat[],
++  ownedDragons: readonly OwnedDragon[],
++): SceneDragon[] {
++  const byHabitat = new Map<number, OwnedDragon[]>();
++  for (const dragon of ownedDragons) {
++    const habitatId = dragon.world_habitat_id;
++    if (habitatId === null || habitatId === undefined) continue;
++    const list = byHabitat.get(habitatId);
++    if (list) list.push(dragon);
++    else byHabitat.set(habitatId, [dragon]);
++  }
++
++  const result: SceneDragon[] = [];
++  for (const habitat of habitats) {
++    const assigned = byHabitat.get(habitat.sourceId);
++    if (!assigned) continue;
++    const cells = getOccupiedCells(habitat.position, habitat.footprint);
++    if (cells.length === 0) continue;
++    [...assigned]
++      .sort((a, b) => a.ownership_id - b.ownership_id)
++      .forEach((dragon, index) => {
++        const cell = cells[index % cells.length];
++        result.push({
++          kind: 'dragon',
++          id: `dragon:${dragon.ownership_id}`,
++          sourceId: dragon.ownership_id,
++          spriteKey: String(dragon.dragon_id),
++          position: { x: cell.x, y: cell.y },
++          habitatId: habitat.sourceId,
++          element: dragon.primary_element,
++          level: dragon.level,
++        });
++      });
++  }
++  return result;
++}
+diff --git a/client/src/components/game/island/island-scene.tsx b/client/src/components/game/island/island-scene.tsx
+new file mode 100644
+index 0000000..a75141f
+--- /dev/null
++++ b/client/src/components/game/island/island-scene.tsx
+@@ -0,0 +1,407 @@
++/**
++ * island-scene.tsx — cena isométrica interativa (Expo / React Native / React Native Web).
++ *
++ * Responsabilidades (somente renderização e ligação de props):
++ *  - projetar os objetos lógicos com `gridToScreen`, aplicar a câmera (centro + zoom) e ordenar por
++ *    profundidade;
++ *  - desenhar sprites fornecidos por um `SpriteResolver` injetado (o registro real de sprites);
++ *  - desenhar o marcador de seleção, cuja geometria vem de `getFootprintMarker`;
++ *  - ligar o sistema de responder aos gestos (`useIslandGestures`). TODA a lógica de toque, arrasto,
++ *    pinça e seleção está em `island-interaction.ts` (puro e testado).
++ *
++ * O que NÃO faz:
++ *  - não possui sprites: sem sprite o objeto não é desenhado (só a área lógica, com `showFootprints`);
++ *  - não guarda câmera nem seleção: ambas são props controladas pela tela (veja
++ *    `useIslandInteraction`), e a posição lógica nunca é alterada;
++ *  - não decide regras de jogo: o backend continua sendo a autoridade.
++ *
++ * Gestos: um dedo toca (seleciona) ou arrasta (pan); dois dedos fazem pinça (zoom ancorado no ponto
++ * entre os dedos) e arrasto ao mesmo tempo. Com mouse na Web vale um dedo.
++ */
++
++import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import {
++  Image,
++  StyleSheet,
++  Text,
++  View,
++  type LayoutChangeEvent,
++  type StyleProp,
++  type ViewStyle,
++} from 'react-native';
++
++import { isValidGridConfig, type GridCoordinate, type GridFootprint, type IslandGridConfig } from './island-grid.ts';
++import {
++  DEFAULT_INTERACTION_CONFIG,
++  getFootprintMarker,
++  reconcileSelection,
++  type InteractionConfig,
++  type SceneSelection,
++} from './island-interaction.ts';
++import {
++  clampCameraToBounds,
++  getIslandWorldBounds,
++  isValidCamera,
++  validateProjectionConfig,
++  worldToViewport,
++  type GridPlacement,
++  type IslandCamera,
++  type IslandProjectionConfig,
++  type ViewportSize,
++} from './island-projection.ts';
++import {
++  buildRenderables,
++  type BuildRenderablesResult,
++  type SceneBuilding,
++  type SceneDiagnostic,
++  type SceneDragon,
++  type SceneHabitat,
++  type SceneObject,
++  type SceneObjectKind,
++  type SceneSprite,
++  type SpriteResolver,
++} from './island-scene-model.ts';
++import { useIslandGestures } from './use-island-interaction.ts';
++
++export * from './island-scene-model.ts';
++export type { SceneSelection } from './island-interaction.ts';
++
++/** Margem para não descartar sprites que acabam de entrar na tela. */
++const CULL_MARGIN_PX = 64;
++
++const SELECTION_COLOR = 'rgba(255, 214, 0, 0.38)';
++const FOOTPRINT_COLOR = 'rgba(255, 255, 255, 0.14)';
++const ISLAND_BOUNDS_COLOR = 'rgba(0, 0, 0, 0.10)';
++
++const EMPTY_RESULT: BuildRenderablesResult = { renderables: [], diagnostics: [] };
++
++export type IslandSceneProps = {
++  /** `null` quando o mundo não tem `world.config.layout`; a cena mostra um aviso explícito. */
++  layout: IslandGridConfig | null;
++  projection: IslandProjectionConfig;
++  buildings: readonly SceneBuilding[];
++  habitats: readonly SceneHabitat[];
++  dragons: readonly SceneDragon[];
++  /** Seleção controlada pela tela. `null` = nada selecionado. */
++  selectedObjectId: string | null;
++  /** Câmera controlada pela tela. */
++  camera: IslandCamera;
++  /** Registro de sprites. Mantenha a referência estável (useCallback/useMemo). */
++  resolveSprite: SpriteResolver;
++
++  /** Chamado a cada mudança de câmera causada por arrasto ou pinça. */
++  onCameraChange?: (camera: IslandCamera) => void;
++  /**
++   * Chamado quando a seleção deve mudar: toque em objeto selecionável, toque em célula vazia
++   * (limpa) ou o objeto selecionado deixou de existir na cena (limpa). Traz tipo e id do backend.
++   */
++  onSelectionChange?: (selection: SceneSelection | null) => void;
++  /** Todo toque válido em objeto, mesmo quando a seleção não muda. */
++  onObjectPress?: (object: SceneObject) => void;
++  /** Célula (inteira, dentro do layout) tocada fora de qualquer objeto. */
++  onGridPress?: (cell: GridCoordinate) => void;
++
++  /** Liga toque/arrasto/pinça. Padrão: `true`. */
++  gesturesEnabled?: boolean;
++  /** Tipos que podem ser selecionados. Padrão: dragão, habitat e edifício. */
++  selectableKinds?: readonly SceneObjectKind[];
++  /** Tocar em célula vazia ou no mar limpa a seleção. Padrão: `true`. */
++  clearSelectionOnEmptyTap?: boolean;
++  /** Impede que um pai (ScrollView) roube o gesto durante o arrasto. Padrão: `true`. */
++  captureGestures?: boolean;
++  interactionConfig?: Partial<InteractionConfig>;
++
++  /** Tamanho inicial do viewport (primeiro quadro, testes, SSR). O `onLayout` real o substitui. */
++  viewport?: ViewportSize;
++  /** Folga, em pixels de mundo, além da ilha, para o limite da câmera. Padrão 0. */
++  boundsPadding?: number;
++  /** Desenha as áreas lógicas (e o contorno da ilha) — útil enquanto faltam sprites. */
++  showFootprints?: boolean;
++  /** Chamado quando a lista de diagnósticos muda. Mantenha a referência estável. */
++  onDiagnostics?: (diagnostics: readonly SceneDiagnostic[]) => void;
++  style?: StyleProp<ViewStyle>;
++  testID?: string;
++};
++
++// ---------------------------------------------------------------------------
++// Peças pequenas
++// ---------------------------------------------------------------------------
++
++type DiamondProps = {
++  position: GridPlacement;
++  footprint: GridFootprint;
++  projection: IslandProjectionConfig;
++  camera: IslandCamera;
++  viewport: ViewportSize;
++  color: string;
++};
++
++/**
++ * Desenha a área ocupada na grade (marcador de seleção, áreas lógicas, contorno da ilha). A
++ * geometria vem pronta de `getFootprintMarker`; aqui só vira estilo. Usa rotate → skewX → scale
++ * porque `matrix` não é portável para a Web.
++ */
++const FootprintDiamond = memo(function FootprintDiamond(props: DiamondProps) {
++  const { position, footprint, projection, camera, viewport, color } = props;
++  const marker = getFootprintMarker(position, footprint, projection, camera, viewport);
++  if (!marker) return null;
++
++  return (
++    <View
++      style={{
++        position: 'absolute',
++        left: marker.left,
++        top: marker.top,
++        width: marker.size,
++        height: marker.size,
++        backgroundColor: color,
++        transformOrigin: 'top left',
++        transform: [
++          { rotate: `${marker.rotation}rad` },
++          { skewX: `${marker.skewX}rad` },
++          { scaleX: marker.scaleX },
++          { scaleY: marker.scaleY },
++        ],
++      }}
++    />
++  );
++});
++
++type SpriteImageProps = {
++  sprite: SceneSprite;
++  left: number;
++  top: number;
++  width: number;
++  height: number;
++};
++
++const SpriteImage = memo(function SpriteImage({ sprite, left, top, width, height }: SpriteImageProps) {
++  return (
++    <Image
++      source={sprite.source}
++      style={{ position: 'absolute', left, top, width, height }}
++      resizeMode="stretch"
++      accessibilityIgnoresInvertColors
++    />
++  );
++});
++
++function SceneNotice({
++  message,
++  style,
++  testID,
++}: {
++  message: string;
++  style?: StyleProp<ViewStyle>;
++  testID?: string;
++}) {
++  return (
++    <View style={[styles.container, styles.notice, style]} testID={testID} accessibilityRole="alert">
++      <Text style={styles.noticeText}>{message}</Text>
++    </View>
++  );
++}
++
++// ---------------------------------------------------------------------------
++// Cena
++// ---------------------------------------------------------------------------
++
++export function IslandScene(props: IslandSceneProps) {
++  const {
++    layout,
++    projection,
++    buildings,
++    habitats,
++    dragons,
++    selectedObjectId,
++    camera,
++    resolveSprite,
++    onCameraChange,
++    onSelectionChange,
++    onObjectPress,
++    onGridPress,
++    gesturesEnabled = true,
++    selectableKinds,
++    clearSelectionOnEmptyTap = true,
++    captureGestures = true,
++    interactionConfig,
++    viewport: initialViewport,
++    boundsPadding = 0,
++    showFootprints = false,
++    onDiagnostics,
++    style,
++    testID,
++  } = props;
++
++  const [measured, setMeasured] = useState<ViewportSize | null>(null);
++  const viewport = measured ?? initialViewport ?? null;
++
++  const layoutValid = layout !== null && isValidGridConfig(layout);
++  const projectionValid = useMemo(() => validateProjectionConfig(projection).valid, [projection]);
++  const cameraValid = isValidCamera(camera);
++  const ready = layoutValid && projectionValid && cameraValid;
++
++  const objects = useMemo<SceneObject[]>(
++    () => [...buildings, ...habitats, ...dragons],
++    [buildings, habitats, dragons],
++  );
++
++  const { renderables, diagnostics } = useMemo(() => {
++    if (!layoutValid || layout === null || !projectionValid) return EMPTY_RESULT;
++    return buildRenderables({ layout, projection, objects, resolveSprite });
++  }, [layoutValid, layout, projectionValid, projection, objects, resolveSprite]);
++
++  const onDiagnosticsRef = useRef(onDiagnostics);
++  useEffect(() => {
++    onDiagnosticsRef.current = onDiagnostics;
++  });
++  useEffect(() => {
++    onDiagnosticsRef.current?.(diagnostics);
++  }, [diagnostics]);
++
++  // Limites da ilha no espaço de mundo; o arrasto e o desenho usam o mesmo retângulo.
++  const bounds = useMemo(
++    () => (layoutValid && layout !== null && projectionValid ? getIslandWorldBounds(layout, projection) : null),
++    [layoutValid, layout, projectionValid, projection],
++  );
++
++  const effectiveCamera = useMemo(() => {
++    if (!ready || bounds === null || viewport === null) return camera;
++    return clampCameraToBounds(camera, viewport, bounds, boundsPadding);
++  }, [ready, bounds, viewport, camera, boundsPadding]);
++
++  // Sincronização de estado: a seleção só existe enquanto o objeto existe na cena.
++  const selection = useMemo(() => reconcileSelection(selectedObjectId, renderables), [selectedObjectId, renderables]);
++  const onSelectionChangeRef = useRef(onSelectionChange);
++  useEffect(() => {
++    onSelectionChangeRef.current = onSelectionChange;
++  });
++  useEffect(() => {
++    if (selectedObjectId !== null && selection === null) onSelectionChangeRef.current?.(null);
++  }, [selectedObjectId, selection]);
++
++  const responderProps = useIslandGestures({
++    enabled: gesturesEnabled && ready,
++    camera: effectiveCamera,
++    viewport,
++    projection,
++    layout: layoutValid ? layout : null,
++    renderables,
++    bounds,
++    boundsPadding,
++    selection,
++    selectableKinds,
++    clearSelectionOnEmptyTap,
++    captureGestures,
++    config: interactionConfig ?? DEFAULT_INTERACTION_CONFIG,
++    onCameraChange,
++    onSelectionChange,
++    onObjectPress,
++    onGridPress,
++  });
++
++  const handleLayout = useCallback((event: LayoutChangeEvent) => {
++    const { width, height } = event.nativeEvent.layout;
++    setMeasured((previous) =>
++      previous && previous.width === width && previous.height === height ? previous : { width, height },
++    );
++  }, []);
++
++  if (layout === null) {
++    return <SceneNotice message="Layout da ilha não configurado." style={style} testID={testID} />;
++  }
++  if (!layoutValid) {
++    return <SceneNotice message="Layout da ilha inválido." style={style} testID={testID} />;
++  }
++  if (!projectionValid) {
++    return <SceneNotice message="Projeção da ilha inválida." style={style} testID={testID} />;
++  }
++  if (!cameraValid) {
++    return <SceneNotice message="Câmera da ilha inválida." style={style} testID={testID} />;
++  }
++
++  const hasViewport = viewport !== null && viewport.width > 0 && viewport.height > 0;
++
++  return (
++    <View
++      style={[styles.container, style]}
++      testID={testID}
++      onLayout={handleLayout}
++      {...responderProps}
++    >
++      {hasViewport ? (
++        <View style={styles.worldLayer}>
++          {showFootprints ? (
++            <FootprintDiamond
++              position={{ x: 0, y: 0, rotation: 0 }}
++              footprint={layout}
++              projection={projection}
++              camera={effectiveCamera}
++              viewport={viewport}
++              color={ISLAND_BOUNDS_COLOR}
++            />
++          ) : null}
++          {renderables.map((renderable) => {
++            const selected = renderable.id === selection?.id;
++            const sprite = renderable.sprite;
++            const rect = renderable.spriteRect;
++            let spriteNode = null;
++            if (sprite && rect) {
++              const topLeft = worldToViewport({ x: rect.x, y: rect.y }, effectiveCamera, viewport);
++              const width = rect.width * effectiveCamera.zoom;
++              const height = rect.height * effectiveCamera.zoom;
++              const visible =
++                topLeft.x < viewport.width + CULL_MARGIN_PX &&
++                topLeft.y < viewport.height + CULL_MARGIN_PX &&
++                topLeft.x + width > -CULL_MARGIN_PX &&
++                topLeft.y + height > -CULL_MARGIN_PX;
++              if (visible) {
++                spriteNode = (
++                  <SpriteImage sprite={sprite} left={topLeft.x} top={topLeft.y} width={width} height={height} />
++                );
++              }
++            }
++            return (
++              <View key={renderable.id} style={StyleSheet.absoluteFill}>
++                {selected || showFootprints ? (
++                  <FootprintDiamond
++                    position={renderable.position}
++                    footprint={renderable.footprint}
++                    projection={projection}
++                    camera={effectiveCamera}
++                    viewport={viewport}
++                    color={selected ? SELECTION_COLOR : FOOTPRINT_COLOR}
++                  />
++                ) : null}
++                {spriteNode}
++              </View>
++            );
++          })}
++        </View>
++      ) : null}
++    </View>
++  );
++}
++
++const styles = StyleSheet.create({
++  container: {
++    flex: 1,
++    overflow: 'hidden',
++  },
++  worldLayer: {
++    position: 'absolute',
++    top: 0,
++    right: 0,
++    bottom: 0,
++    left: 0,
++    pointerEvents: 'none',
++  },
++  notice: {
++    alignItems: 'center',
++    justifyContent: 'center',
++    padding: 16,
++  },
++  noticeText: {
++    textAlign: 'center',
++  },
++});
+diff --git a/client/src/components/game/island/island-view.tsx b/client/src/components/game/island/island-view.tsx
+new file mode 100644
+index 0000000..6efe20e
+--- /dev/null
++++ b/client/src/components/game/island/island-view.tsx
+@@ -0,0 +1,108 @@
++/**
++ * island-view.tsx — adaptador entre a tela da ilha e a engine isométrica.
++ *
++ * Recebe o `WorldResponse` e os dragões do jogador, monta o modelo de cena com
++ * `createSceneModelFromWorld` e desenha `IslandScene` com câmera e seleção controladas por
++ * `useIslandInteraction`. Não altera dados nem chama a API: a posição lógica continua vinda do backend.
++ *
++ * Ainda não há registro de sprites: `resolveSprite` devolve `null` e a cena mostra as áreas lógicas
++ * (`showFootprints`).
++ */
++
++import { useCallback, useMemo } from 'react';
++import { StyleSheet, Text, View } from 'react-native';
++
++import type { OwnedDragon, WorldResponse } from '@/lib/types';
++import {
++  createIslandCamera,
++  getIslandWorldBounds,
++  type IslandCamera,
++  type IslandProjectionConfig,
++} from './island-projection.ts';
++import { IslandScene, type SceneSelection, type SpriteResolver } from './island-scene.tsx';
++import { createSceneModelFromWorld } from './island-scene-model.ts';
++import { useIslandInteraction } from './use-island-interaction.ts';
++
++/** Valores de conveniência (não calibrados contra o jogo original). */
++const PROJECTION: IslandProjectionConfig = { tileWidth: 128, tileHeight: 64, originX: 0, originY: 0 };
++
++const noSprite: SpriteResolver = () => null;
++
++export type IslandViewProps = {
++  world: WorldResponse;
++  dragons: readonly OwnedDragon[];
++  /** Id da cena (`kind:sourceId`) do objeto selecionado, ou `null` quando a seleção é limpa. */
++  onObjectSelect?: (id: string | null) => void;
++};
++
++export function IslandView({ world, dragons, onObjectSelect }: IslandViewProps) {
++  const model = useMemo(() => createSceneModelFromWorld(world, dragons), [world, dragons]);
++  const layout = model.layout.status === 'configured' ? model.layout.layout : null;
++
++  if (layout === null) {
++    return (
++      <View style={styles.notice}>
++        <Text style={styles.noticeText}>Layout da ilha não configurado para este mundo.</Text>
++      </View>
++    );
++  }
++
++  // `key` recria a câmera quando o mundo ou o tamanho da grade mudam.
++  const key = `${world.world.world_key}:${layout.width}x${layout.height}`;
++  return (
++    <IslandViewInner
++      key={key}
++      model={model}
++      layout={layout}
++      onObjectSelect={onObjectSelect}
++    />
++  );
++}
++
++type InnerProps = {
++  model: ReturnType<typeof createSceneModelFromWorld>;
++  layout: { width: number; height: number };
++  onObjectSelect?: (id: string | null) => void;
++};
++
++function IslandViewInner({ model, layout, onObjectSelect }: InnerProps) {
++  const initialCamera = useMemo<IslandCamera>(() => {
++    const bounds = getIslandWorldBounds(layout, PROJECTION);
++    return createIslandCamera({
++      centerX: bounds.x + bounds.width / 2,
++      centerY: bounds.y + bounds.height / 2,
++    });
++  }, [layout]);
++
++  const interaction = useIslandInteraction(initialCamera);
++  const { sceneProps, select } = interaction;
++
++  const handleSelectionChange = useCallback(
++    (selection: SceneSelection | null) => {
++      select(selection);
++      onObjectSelect?.(selection?.id ?? null);
++    },
++    [select, onObjectSelect],
++  );
++
++  return (
++    <IslandScene
++      {...sceneProps}
++      onSelectionChange={handleSelectionChange}
++      layout={layout}
++      projection={PROJECTION}
++      buildings={model.buildings}
++      habitats={model.habitats}
++      dragons={model.dragons}
++      resolveSprite={noSprite}
++      showFootprints
++      style={styles.scene}
++    />
++  );
++}
++
++const styles = StyleSheet.create({
++  scene: { flex: 1 },
++  notice: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
++  noticeText: { color: '#ffffff', textAlign: 'center' },
++});
+diff --git a/client/src/components/game/island/use-island-interaction.ts b/client/src/components/game/island/use-island-interaction.ts
+new file mode 100644
+index 0000000..246f4b5
+--- /dev/null
++++ b/client/src/components/game/island/use-island-interaction.ts
+@@ -0,0 +1,217 @@
++/**
++ * use-island-interaction.ts — cola entre a lógica pura (`island-interaction.ts`) e o React Native.
++ *
++ * Dois hooks:
++ *  - `useIslandGestures`: usado POR DENTRO da `IslandScene`. Devolve as props do sistema de
++ *    responder (toque, arrasto, pinça) para o `View` raiz da cena. Não guarda câmera nem seleção:
++ *    só lê as props atuais e chama os callbacks.
++ *  - `useIslandInteraction`: usado PELA TELA. Guarda câmera e seleção e entrega `sceneProps`
++ *    prontas para espalhar em `<IslandScene />`, mais ações de zoom para botões.
++ *
++ * O responder do React Native (e da React Native Web) é usado em vez de uma biblioteca de gestos
++ * para não adicionar dependência e para funcionar igual no Android e na Web (mouse = um dedo).
++ */
++
++import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import type { GestureResponderEvent } from 'react-native';
++
++import type { GridCoordinate, IslandGridConfig } from './island-grid.ts';
++import {
++  applyTapToSelection,
++  cancelGesture,
++  createGestureState,
++  DEFAULT_INTERACTION_CONFIG,
++  resolveTap,
++  toTouchPoints,
++  updateGesture,
++  type GestureState,
++  type InteractionConfig,
++  type RawTouch,
++  type SceneSelection,
++  type TapEvent,
++  type TouchPoint,
++} from './island-interaction.ts';
++import {
++  zoomIn as zoomCameraIn,
++  zoomOut as zoomCameraOut,
++  type IslandCamera,
++  type IslandProjectionConfig,
++  type ViewportSize,
++  type WorldRect,
++} from './island-projection.ts';
++import type { SceneObject, SceneObjectKind, SceneRenderable } from './island-scene-model.ts';
++
++// ---------------------------------------------------------------------------
++// useIslandGestures (uso interno da cena)
++// ---------------------------------------------------------------------------
++
++export type IslandGesturesOptions = {
++  enabled: boolean;
++  /** Câmera que está na tela. */
++  camera: IslandCamera;
++  viewport: ViewportSize | null;
++  projection: IslandProjectionConfig;
++  layout: IslandGridConfig | null;
++  /** Do fundo para o primeiro plano. */
++  renderables: readonly SceneRenderable[];
++  /** Limites da ilha em espaço de mundo; `null` desliga o limite do arrasto. */
++  bounds: WorldRect | null;
++  boundsPadding: number;
++  /** Seleção atual (controlada pela tela). */
++  selection: SceneSelection | null;
++  selectableKinds?: readonly SceneObjectKind[];
++  clearSelectionOnEmptyTap: boolean;
++  /** Se `true`, um pai (ex.: ScrollView) não consegue roubar o gesto no meio do arrasto. */
++  captureGestures: boolean;
++  config?: Partial<InteractionConfig>;
++  onCameraChange?: (camera: IslandCamera) => void;
++  onSelectionChange?: (selection: SceneSelection | null) => void;
++  onObjectPress?: (object: SceneObject) => void;
++  onGridPress?: (cell: GridCoordinate) => void;
++};
++
++export type IslandResponderProps = {
++  onStartShouldSetResponder: () => boolean;
++  onResponderGrant: (event: GestureResponderEvent) => void;
++  onResponderStart: (event: GestureResponderEvent) => void;
++  onResponderMove: (event: GestureResponderEvent) => void;
++  onResponderEnd: (event: GestureResponderEvent) => void;
++  onResponderRelease: (event: GestureResponderEvent) => void;
++  onResponderTerminate: () => void;
++  onResponderTerminationRequest: () => boolean;
++};
++
++function eventTime(event: GestureResponderEvent): number {
++  const stamp = event.nativeEvent.timestamp;
++  return typeof stamp === 'number' && Number.isFinite(stamp) ? stamp : Date.now();
++}
++
++export function useIslandGestures(options: IslandGesturesOptions): IslandResponderProps {
++  const latest = useRef(options);
++  const gesture = useRef<GestureState>(createGestureState());
++  // Câmera "viva": inclui o que já foi emitido mas ainda não voltou pelas props (vários eventos
++  // de movimento podem chegar antes da próxima renderização).
++  const liveCamera = useRef(options.camera);
++
++  useEffect(() => {
++    latest.current = options;
++    liveCamera.current = options.camera;
++  });
++
++  const handleTap = useCallback((tap: TapEvent) => {
++    const current = latest.current;
++    if (!current.viewport || !current.layout) return;
++    const resolution = resolveTap(tap, {
++      camera: liveCamera.current,
++      viewport: current.viewport,
++      projection: current.projection,
++      layout: current.layout,
++      renderables: current.renderables,
++      selectableKinds: current.selectableKinds,
++    });
++
++    if (resolution.type === 'object') current.onObjectPress?.(resolution.object);
++    if (resolution.type === 'cell') current.onGridPress?.(resolution.cell);
++
++    const change = applyTapToSelection(current.selection, resolution, {
++      clearOnEmptyTap: current.clearSelectionOnEmptyTap,
++    });
++    if (change.changed) current.onSelectionChange?.(change.selection);
++  }, []);
++
++  const process = useCallback(
++    (touches: readonly TouchPoint[], time: number) => {
++      const current = latest.current;
++      const { viewport } = current;
++      if (!current.enabled || !viewport || !(viewport.width > 0) || !(viewport.height > 0) || !current.layout) {
++        return;
++      }
++      const result = updateGesture(gesture.current, touches, time, {
++        camera: liveCamera.current,
++        viewport,
++        bounds: current.bounds,
++        boundsPadding: current.boundsPadding,
++        config: { ...DEFAULT_INTERACTION_CONFIG, ...current.config },
++      });
++      gesture.current = result.state;
++      if (result.camera !== liveCamera.current) {
++        liveCamera.current = result.camera;
++        current.onCameraChange?.(result.camera);
++      }
++      if (result.tap) handleTap(result.tap);
++    },
++    [handleTap],
++  );
++
++  return useMemo<IslandResponderProps>(() => {
++    const snapshot = (event: GestureResponderEvent) => {
++      process(toTouchPoints(event.nativeEvent.touches as unknown as readonly RawTouch[]), eventTime(event));
++    };
++    return {
++      onStartShouldSetResponder: () => latest.current.enabled,
++      onResponderGrant: snapshot,
++      onResponderStart: snapshot,
++      onResponderMove: snapshot,
++      onResponderEnd: snapshot,
++      // No release todos os dedos já saíram, qualquer que seja o conteúdo de `touches`.
++      onResponderRelease: (event) => process([], eventTime(event)),
++      onResponderTerminate: () => {
++        gesture.current = cancelGesture(gesture.current);
++      },
++      onResponderTerminationRequest: () => !latest.current.captureGestures,
++    };
++  }, [process]);
++}
++
++// ---------------------------------------------------------------------------
++// useIslandInteraction (uso na tela)
++// ---------------------------------------------------------------------------
++
++export type IslandSceneControlProps = {
++  camera: IslandCamera;
++  selectedObjectId: string | null;
++  onCameraChange: (camera: IslandCamera) => void;
++  onSelectionChange: (selection: SceneSelection | null) => void;
++};
++
++export type IslandInteraction = {
++  camera: IslandCamera;
++  /** Seleção completa (id da cena, tipo e id do backend). `null` = nada selecionado. */
++  selection: SceneSelection | null;
++  selectedObjectId: string | null;
++  setCamera: (camera: IslandCamera) => void;
++  select: (selection: SceneSelection | null) => void;
++  clearSelection: () => void;
++  /** Zoom pelo centro do viewport, para botões + e −. */
++  zoomIn: () => void;
++  zoomOut: () => void;
++  /** Espalhe em `<IslandScene {...interaction.sceneProps} />`. */
++  sceneProps: IslandSceneControlProps;
++};
++
++export function useIslandInteraction(initialCamera: IslandCamera): IslandInteraction {
++  const [camera, setCamera] = useState<IslandCamera>(initialCamera);
++  const [selection, setSelection] = useState<SceneSelection | null>(null);
++
++  const clearSelection = useCallback(() => setSelection(null), []);
++  const zoomIn = useCallback(() => setCamera((current) => zoomCameraIn(current)), []);
++  const zoomOut = useCallback(() => setCamera((current) => zoomCameraOut(current)), []);
++
++  const selectedObjectId = selection?.id ?? null;
++  const sceneProps = useMemo<IslandSceneControlProps>(
++    () => ({ camera, selectedObjectId, onCameraChange: setCamera, onSelectionChange: setSelection }),
++    [camera, selectedObjectId],
++  );
++
++  return {
++    camera,
++    selection,
++    selectedObjectId,
++    setCamera,
++    select: setSelection,
++    clearSelection,
++    zoomIn,
++    zoomOut,
++    sceneProps,
++  };
++}
+-- 
+2.43.0
+

@@ -1,0 +1,262 @@
+﻿**********************
+Início da transcrição do Windows PowerShell
+Hora de início: 20261225163255
+Nome de Usuário: VITOR\vitor
+Executar como Usuário: VITOR\vitor
+Nome da Configuração: 
+Computador: VITOR (Microsoft Windows NT 10.0.26300.0)
+Aplicativo Host: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -noexit -command try { . "d:\jogos\cursor\resources\app\out\vs\workbench\contrib\terminal\common\scripts\shellIntegration.ps1" } catch {}
+ID do Processo: 28008
+PSVersion: 5.1.26100.10248
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
+BuildVersion: 10.0.26100.10248
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+
+====================================
+       DRAGON ONE AI LAB
+       DIAGNOSTICO AUTOMATICO
+====================================
+
+------------------------------------
+PROJETO: C:\DRAGON-ONE
+------------------------------------
+Repositorio Git nao encontrado.
+
+[ESTRUTURA]
+
+
+------------------------------------
+PROJETO: D:\DRAGON-ONE
+------------------------------------
+
+[STATUS GIT]
+
+
+[ULTIMOS COMMITS]
+
+
+[ALTERACOES RASTREADAS]
+
+
+[ARQUIVOS NAO RASTREADOS]
+
+
+[ESTRUTURA]
+Name       Mode
+----       ----
+admin      d-----
+assets     d-----
+backups    d-----
+client     d-----
+server     d-----
+shared     d-----
+.gitignore -a----
+.git       d--h--
+.venv      d-----
+admin      d-----
+assets     d-----
+backups    d-----
+client     d-----
+reports    d-----
+server     d-----
+shared     d-----
+tools      d-----
+.gitignore -a----
+
+------------------------------------
+PROJETO: D:\DRAGON-ONE-BACKUP-20261224-173654
+------------------------------------
+
+[STATUS GIT]
+
+
+[ULTIMOS COMMITS]
+
+
+[ALTERACOES RASTREADAS]
+
+PS>TerminatingError(): "O pipeline foi interrompido."
+>> TerminatingError(): "O pipeline foi interrompido."
+>> TerminatingError(): "O pipeline foi interrompido."
+]633;D;1]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B
+PS>clear
+]633;D;0]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B
+PS>$lab = "D:\DRAGON-ONE-AI-LAB"
+
+@'
+param(
+    [ValidateSet("analyze")]
+    [string]$Action = "analyze"
+)
+
+$ErrorActionPreference = "Continue"
+$lab = "D:\DRAGON-ONE-AI-LAB"
+
+$projects = @(
+    "C:\DRAGON-ONE",
+    "D:\DRAGON-ONE",
+    "D:\DRAGON-ONE-BACKUP-20261224-173654"
+)
+
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$report = "$lab\reports\analysis-$stamp.txt"
+
+Start-Transcript -Path $report -Force | Out-Null
+
+Write-Host "=== DRAGON ONE AI LAB ===" -ForegroundColor Cyan
+
+foreach ($repo in $projects) {
+    Write-Host "`nPROJETO: $repo"
+
+    if (!(Test-Path $repo)) {
+        Write-Host "Pasta não encontrada"
+        continue
+    }
+
+    if (Test-Path "$repo\.git") {
+        git -C $repo status --short --branch
+        git -C $repo log -5 --oneline --decorate
+        git -C $repo diff --stat
+        git -C $repo ls-files --others --exclude-standard
+    }
+    else {
+        Write-Host "Sem histórico Git"
+    }
+
+    Get-ChildItem $repo -Force |
+        Select-Object Name, Mode
+}
+
+Write-Host "`n=== OLLAMA ==="
+
+try {
+    Invoke-RestMethod "http://127.0.0.1:11434/api/version"
+    Invoke-RestMethod "http://127.0.0.1:11434/api/tags" |
+        Select-Object -ExpandProperty models |
+        Select-Object name, size
+}
+catch {
+    Write-Host "Ollama indisponível: $_"
+}
+
+Stop-Transcript | Out-Null
+
+Write-Host "`nRelatório criado: $report" -ForegroundColor Green
+'@ | Set-Content "$lab\scripts\dragon-ai.ps1" -Encoding UTF8
+
+Write-Host "Agente criado com sucesso!" -ForegroundColor Green
+Agente criado com sucesso!
+]633;D;0]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B
+PS>& "D:\DRAGON-ONE-AI-LAB\scripts\dragon-ai.ps1" analyze
+=== DRAGON ONE AI LAB ===
+
+PROJETO: C:\DRAGON-ONE
+Sem histórico Git
+
+
+PROJETO: D:\DRAGON-ONE
+
+
+
+
+Name       Mode
+----       ----
+admin      d-----
+assets     d-----
+backups    d-----
+client     d-----
+server     d-----
+shared     d-----
+.gitignore -a----
+.git       d--h--
+.venv      d-----
+admin      d-----
+assets     d-----
+backups    d-----
+client     d-----
+reports    d-----
+server     d-----
+shared     d-----
+tools      d-----
+.gitignore -a----
+
+PROJETO: D:\DRAGON-ONE-BACKUP-20261224-173654
+
+
+
+PS>TerminatingError(): "O pipeline foi interrompido."
+>> TerminatingError(): "O pipeline foi interrompido."
+>> TerminatingError(): "O pipeline foi interrompido."
+]633;D;1]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B
+PS>qclear
+qclear : O termo 'qclear' não é reconhecido como nome de cmdlet, função, arquivo de script ou programa operável. 
+Verifique a grafia do nome ou, se um caminho tiver sido incluído, veja se o caminho está correto e tente novamente.
+No linha:1 caractere:1
++ qclear
++ ~~~~~~
+    + CategoryInfo          : ObjectNotFound: (qclear:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+qclear : O termo 'qclear' não é reconhecido como nome de cmdlet, função, arquivo de script ou
+programa operável. Verifique a grafia do nome ou, se um caminho tiver sido incluído, veja se o
+caminho está correto e tente novamente.
+No linha:1 caractere:1
++ qclear
++ ~~~~~~
+    + CategoryInfo          : ObjectNotFound: (qclear:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+
+]633;D;1]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B
+PS>clear
+]633;D;0]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B
+PS>& "D:\DRAGON-ONE-AI-LAB\scripts\dragon-ai.ps1" analyze
+=== DRAGON ONE AI LAB ===
+
+PROJETO: C:\DRAGON-ONE
+Sem histórico Git
+
+
+PROJETO: D:\DRAGON-ONE
+## update/dragon-city-26-17-1...origin/update/dragon-city-26-17-1
+19f53b4 (HEAD -> update/dragon-city-26-17-1, origin/update/dragon-city-26-17-1) feat: consolida funda
+coes e evolucao do Dragon One
+09c271f feat: integra frontend e autenticacao do Dragon One
+37c492e (master) feat: implementa sistema de reproducao e incubacao
+3486ad8 chore: checkpoint inicial do Dragon One
+
+
+Name       Mode
+----       ----
+admin      d-----
+assets     d-----
+backups    d-----
+client     d-----
+server     d-----
+shared     d-----
+.gitignore -a----
+.git       d--h--
+.venv      d-----
+admin      d-----
+assets     d-----
+backups    d-----
+client     d-----
+reports    d-----
+server     d-----
+shared     d-----
+tools      d-----
+.gitignore -a----
+
+PROJETO: D:\DRAGON-ONE-BACKUP-20261224-173654
+
+
+
+PS>TerminatingError(): "O pipeline foi interrompido."
+>> TerminatingError(): "O pipeline foi interrompido."
+>> TerminatingError(): "O pipeline foi interrompido."
+]633;D;1]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B
+PS>clear
+]633;D;0]633;A]633;P;Cwd=C:\x5cUsers\x5cvitorPS C:\Users\vitor> ]633;B

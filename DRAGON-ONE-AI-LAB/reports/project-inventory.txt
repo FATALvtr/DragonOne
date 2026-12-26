@@ -1,0 +1,372 @@
+﻿
+=================================================================
+DRAGON ONE - INVENTARIO TECNICO
+=================================================================
+Data: 2026-12-25 17:01:11
+Workspace: D:\DRAGON-ONE-AI-LAB\workspace\DRAGON-ONE
+
+=================================================================
+ESTRUTURA PRINCIPAL
+=================================================================
+[DIR] .git
+[DIR] admin
+[DIR] assets
+[DIR] backups
+[DIR] client
+[DIR] reports
+[DIR] server
+[DIR] shared
+[DIR] tools
+
+=================================================================
+TECNOLOGIAS E MANIFESTOS
+=================================================================
+
+--- server\package.json ---
+{
+  "name": "server",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "db:backup": "node scripts/backup-db.js",
+    "db:restore-copy": "node scripts/restore-db-copy.js",
+    "admin:set-role": "node scripts/set-admin-role.js"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3"
+  }
+}
+
+
+--- client\package.json ---
+{
+  "name": "client",
+  "version": "1.0.0",
+  "main": "expo-router/entry",
+  "dependencies": {
+    "@expo/ui": "~58.2.0",
+    "expo": "~58.1.4",
+    "expo-constants": "~58.0.16",
+    "expo-device": "~58.0.5",
+    "expo-font": "~58.0.12",
+    "expo-glass-effect": "~58.0.6",
+    "expo-image": "~58.0.19",
+    "expo-linking": "~58.0.17",
+    "expo-router": "~58.1.1",
+    "expo-secure-store": "~58.0.4",
+    "expo-splash-screen": "~58.0.15",
+    "expo-status-bar": "~58.0.6",
+    "expo-symbols": "~58.0.5",
+    "expo-system-ui": "~58.0.7",
+    "expo-web-browser": "~58.1.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-gesture-handler": "~3.3.0",
+    "react-native-reanimated": "4.7.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-web": "~0.21.4",
+    "react-native-worklets": "0.13.3"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "reset-project": "node ./scripts/reset-project.js",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "test": "node --test",
+    "lint": "expo lint"
+  },
+  "private": true
+}
+
+
+--- client\tsconfig.json ---
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ],
+      "@/assets/*": [
+        "./assets/*"
+      ]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
+  ]
+}
+
+
+--- client\README.md ---
+# Welcome to your Expo app ðŸ‘‹
+
+This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+
+## Get started
+
+1. Install dependencies
+
+   ```bash
+   npm install
+   ```
+
+2. Start the app
+
+   ```bash
+   npx expo start
+   ```
+
+In the output, you'll find options to open the app in a
+
+- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
+- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
+- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
+- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+
+You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+
+## ConfiguraÃ§Ã£o da API
+
+Por padrÃ£o, o app resolve o endereÃ§o da API automaticamente:
+
+- Web e simulador iOS: `http://localhost:3000/api`
+- Emulador Android: `http://10.0.2.2:3000/api`
+- Android fÃ­sico e iOS fÃ­sico na mesma rede: usa o host do servidor de desenvolvimento do Expo (`hostUri`), por exemplo `http://192.168.0.10:3000/api`
+
+O backend escuta em `0.0.0.0:3000` (`PORT` padrÃ£o `3000`), entÃ£o dispositivos na mesma rede podem acessÃ¡-lo pelo IP LAN da mÃ¡quina. Descubra o IP LAN com `ipconfig` (Windows, campo IPv4), `hostname -I` ou `ip addr` (Linux) ou `ipconfig getifaddr en0` (macOS), e libere a porta `3000` no firewall se necessÃ¡rio.
+
+Para sobrescrever o endereÃ§o (por exemplo, em dispositivo fÃ­sico com modo tunnel, porta diferente ou servidor remoto), crie `client/.env` â€” que Ã© ignorado pelo Git â€” com a URL completa, incluindo `/api`:
+
+```bash
+EXPO_PUBLIC_API_URL=http://192.168.0.10:3000/api
+```
+
+Reinicie `npx expo start` apÃ³s alterar o `.env`. O arquivo `client/.env.example` traz um modelo. Em modo tunnel do Expo, o tÃºnel expÃµe apenas o Metro; informe `EXPO_PUBLIC_API_URL` explicitamente ou use um tÃºnel/endereÃ§o pÃºblico para o backend.
+
+## Get a fresh project
+
+When you're ready, run:
+
+```bash
+npm run reset-project
+```
+
+This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+
+### Other setup steps
+
+- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
+- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
+- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+
+## Learn more
+
+To learn more about developing your project with Expo, look at the following resources:
+
+- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
+- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+
+## Join the community
+
+Join our community of developers creating universal apps.
+
+- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
+- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+
+
+=================================================================
+ARQUIVOS DE CODIGO
+=================================================================
+client\eslint.config.js
+client\expo-env.d.ts
+client\scripts\reset-project.js
+client\src\app\sign-in.tsx
+client\src\app\sign-up.tsx
+client\src\app\_layout.tsx
+client\src\app\(app)\admin.tsx
+client\src\app\(app)\breeding.tsx
+client\src\app\(app)\eggs.tsx
+client\src\app\(app)\encyclopedia.tsx
+client\src\app\(app)\index.tsx
+client\src\app\(app)\island.tsx
+client\src\app\(app)\_layout.tsx
+client\src\components\animated-icon.tsx
+client\src\components\animated-icon.web.tsx
+client\src\components\app-tabs.tsx
+client\src\components\app-tabs.web.tsx
+client\src\components\external-link.tsx
+client\src\components\hint-row.tsx
+client\src\components\themed-text.tsx
+client\src\components\themed-view.tsx
+client\src\components\web-badge.tsx
+client\src\components\game\auth-shell.tsx
+client\src\components\game\dragon-visual.tsx
+client\src\components\game\feedback.tsx
+client\src\components\game\form-field.tsx
+client\src\components\game\primary-button.tsx
+client\src\components\game\progress-bar.tsx
+client\src\components\game\screen-container.tsx
+client\src\components\game\stat-chip.tsx
+client\src\components\ui\collapsible.tsx
+client\src\constants\dragon-theme.ts
+client\src\constants\theme.ts
+client\src\context\auth-context.tsx
+client\src\hooks\use-color-scheme.ts
+client\src\hooks\use-color-scheme.web.ts
+client\src\hooks\use-now.ts
+client\src\hooks\use-theme.ts
+client\src\lib\api-url.ts
+client\src\lib\api.ts
+client\src\lib\config.ts
+client\src\lib\dragon-one-api.ts
+client\src\lib\game-logic.ts
+client\src\lib\http.ts
+client\src\lib\offline-queue-core.ts
+client\src\lib\offline-queue.ts
+client\src\lib\offline-queued-error.ts
+client\src\lib\offline-store.ts
+client\src\lib\session-storage-error.ts
+client\src\lib\session-storage.ts
+client\src\lib\session-storage.web.ts
+client\src\lib\session.ts
+client\src\lib\types.ts
+client\test\api-url.test.mjs
+client\test\dragon-one-api.test.mjs
+client\test\game-logic.test.mjs
+client\test\http.test.mjs
+client\test\offline-queue.test.mjs
+client\test\session-storage-error.test.mjs
+client\test\session.test.mjs
+server\scripts\backup-db.js
+server\scripts\restore-db-copy.js
+server\scripts\set-admin-role.js
+server\src\app.js
+server\src\server.js
+server\src\controllers\authController.js
+server\src\database\database.js
+server\src\database\migrationRunner.js
+server\src\database\seedBreedingRecipes.js
+server\src\database\migrations\001_legacy_schema.js
+server\src\database\migrations\002_phase1_foundations.js
+server\src\database\migrations\003_integrity_guards.js
+server\src\database\migrations\004_immutable_audit.js
+server\src\database\migrations\005_world_foundation.js
+server\src\database\migrations\006_world_habitats.js
+server\src\database\migrations\007_world_dragon_catalog.js
+server\src\database\migrations\008_world_breeding_scope.js
+server\src\database\migrations\009_world_inventory.js
+server\src\database\migrations\010_world_breeding_recipes.js
+server\src\database\migrations\011_world_building_production.js
+server\src\database\migrations\012_world_dragon_evolution.js
+server\src\database\migrations\013_evolution_integrity_guards.js
+server\src\database\migrations\014_world_shop.js
+server\src\database\migrations\index.js
+server\src\middleware\authMiddleware.js
+server\src\middleware\authorizePermission.js
+server\src\middleware\idempotency.js
+server\src\routes\adminRoutes.js
+server\src\routes\authRoutes.js
+server\src\routes\breedingRoutes.js
+server\src\routes\playerRoutes.js
+server\src\routes\worldRoutes.js
+server\src\security\permissions.js
+server\src\services\auditService.js
+server\src\services\dragonEvolutionService.js
+server\src\services\worldBuildingService.js
+server\src\services\worldShopService.js
+server\src\validation\requestValidation.js
+server\test\breeding.test.js
+server\test\phase1-foundations.test.js
+server\test\phase2-worlds.test.js
+server\test\player-dragons-habitat.test.js
+
+=================================================================
+ESTADO GIT
+=================================================================
+## update/dragon-city-26-17-1
+ M client/src/app/(app)/breeding.tsx
+ M client/src/app/(app)/eggs.tsx
+ M client/src/app/(app)/index.tsx
+ M client/src/app/(app)/island.tsx
+ M client/src/components/app-tabs.tsx
+ M client/src/lib/dragon-one-api.ts
+ M client/src/lib/http.ts
+ M client/src/lib/types.ts
+ M client/test/dragon-one-api.test.mjs
+ M client/test/http.test.mjs
+ M server/package.json
+ M server/src/app.js
+ M server/src/controllers/authController.js
+ M server/src/database/database.js
+ M server/src/database/seedBreedingRecipes.js
+ M server/src/middleware/authMiddleware.js
+ M server/src/routes/breedingRoutes.js
+ M server/src/routes/playerRoutes.js
+ M server/test/breeding.test.js
+ M server/test/player-dragons-habitat.test.js
+?? client/src/app/(app)/admin.tsx
+?? client/src/app/(app)/encyclopedia.tsx
+?? client/src/lib/offline-queue-core.ts
+?? client/src/lib/offline-queue.ts
+?? client/src/lib/offline-queued-error.ts
+?? client/src/lib/offline-store.ts
+?? client/test/offline-queue.test.mjs
+?? reports/
+?? server/scripts/
+?? server/src/database/migrationRunner.js
+?? server/src/database/migrations/
+?? server/src/middleware/authorizePermission.js
+?? server/src/middleware/idempotency.js
+?? server/src/routes/adminRoutes.js
+?? server/src/routes/worldRoutes.js
+?? server/src/security/
+?? server/src/services/
+?? server/src/validation/
+?? server/test/phase1-foundations.test.js
+?? server/test/phase2-worlds.test.js
+
+=================================================================
+ULTIMOS COMMITS
+=================================================================
+09c271f feat: integra frontend e autenticacao do Dragon One
+37c492e feat: implementa sistema de reproducao e incubacao
+3486ad8 chore: checkpoint inicial do Dragon One
+
+=================================================================
+DEPENDENCIAS INSTALADAS
+=================================================================
+server : False
+client : False
+
+=================================================================
+RESUMO
+=================================================================
+Inventario somente de leitura.
+Nenhum arquivo do projeto foi alterado.
+Conteudo de .env e bancos de dados nao foi coletado.
+Assets legados foram excluidos.

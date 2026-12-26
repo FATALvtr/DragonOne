@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dragon One | Asset Viewer</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101719;color:#e9f2ee;font-family:Segoe UI,Arial}
+header{padding:24px;background:#172628;border-bottom:1px solid #31504b}
+h1{margin:0;color:#7de0ad}
+.subtitle{color:#9bb5aa;margin-top:7px}
+main{padding:22px;max-width:1500px;margin:auto}
+.stats,.controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.stat{background:#1b2a2b;padding:14px 20px;border-radius:10px;min-width:125px}
+.stat strong{display:block;font-size:23px;color:#7de0ad}
+input,select{background:#1b2a2b;color:white;border:1px solid #38504a;padding:12px;border-radius:8px}
+input{flex:1;min-width:220px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:15px}
+.item{background:#1b292a;border:1px solid #2c4140;border-radius:10px;overflow:hidden}
+.preview{height:155px;background:#101719;display:flex;align-items:center;justify-content:center}
+.preview img{width:100%;height:100%;object-fit:contain}
+.noimage{color:#91a49b;font-size:13px}
+.info{padding:11px}
+.name{font-weight:600;overflow-wrap:anywhere}
+.meta{font-size:12px;color:#9bb5aa;margin-top:7px}
+#status{color:#9bb5aa;margin:12px 0}
+.modal{display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.85);align-items:center;justify-content:center;padding:20px}
+.modal.open{display:flex}
+.modal-box{width:min(850px,100%);max-height:90vh;overflow:auto;background:#1b292a;border:1px solid #42645a;border-radius:14px;padding:20px}
+.modal-image{width:100%;height:400px;object-fit:contain;background:#101719;border-radius:9px}
+.modal-title{font-size:21px;color:#7de0ad;margin:15px 0}
+.modal-meta{color:#b2c8bd;line-height:1.9;overflow-wrap:anywhere}
+.modal-actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+.modal button{background:#24664c;color:white;border:0;padding:11px 16px;border-radius:7px;cursor:pointer}
+.modal button.close{background:#394647}
+.item{cursor:pointer}
+.item:hover{border-color:#7de0ad}
+</style>
+</head>
+<body>
+<header>
+<h1>🐉 DRAGON ONE ASSET VIEWER</h1>
+<div class="subtitle">Laboratório de inspeção e catalogação de recursos</div>
+</header>
+<main>
+<div class="stats">
+<div class="stat"><strong id="total">—</strong>Arquivos</div>
+<div class="stat"><strong id="images">—</strong>Imagens</div>
+<div class="stat"><strong id="swf">—</strong>SWF</div>
+<div class="stat"><strong id="audio">—</strong>Áudios</div>
+</div>
+<div class="controls">
+<input id="search" placeholder="Pesquisar recursos...">
+<select id="format">
+<option value="images">Imagens primeiro</option>
+<option value="">Todos os formatos</option>
+<option value=".jpg">JPG</option>
+<option value=".png">PNG</option>
+<option value=".swf">SWF</option>
+<option value=".mp3">MP3</option>
+</select>
+<select id="category">
+<option value="">Todas as categorias</option>
+<option value="dragon">Dragões</option>
+<option value="island">Ilhas</option>
+<option value="habitat">Habitats</option>
+<option value="fx">Efeitos</option>
+</select>
+</div>
+<div id="status">Carregando catálogo...</div>
+<div id="grid"></div>
+</main>
+<script>
+let assets=[];
+const $=id=>document.getElementById(id);
+const imageTypes=[".jpg",".jpeg",".png"];
+
+function assetUrl(path){
+ const prefix="D:\\DRAGON-ONE\\";
+ if(!path.startsWith(prefix))return "";
+ const relative=path.slice(prefix.length).replaceAll("\\","/");
+ return "/"+relative.split("/").map(encodeURIComponent).join("/");
+}
+
+function matchesCategory(a,category){
+ if(!category)return true;
+ const value=(a.name+" "+a.category).toLowerCase();
+ if(category==="dragon")return value.includes("dragon");
+ if(category==="island")return value.includes("island");
+ if(category==="habitat")return value.includes("habitat");
+ if(category==="fx")return value.includes("\\fx")||value.includes("/fx")||value.includes("effect");
+ return true;
+}
+
+function render(){
+ const query=$("search").value.toLowerCase();
+ const format=$("format").value;
+ const category=$("category").value;
+
+ let filtered=assets.filter(a=>{
+  const isImage=imageTypes.includes(a.extension);
+  const formatOK=format==="images"?isImage:(!format||a.extension===format);
+  return formatOK &&
+   a.name.toLowerCase().includes(query) &&
+   matchesCategory(a,category);
+ });
+
+ if(format===""){
+  filtered.sort((a,b)=>{
+   const ai=imageTypes.includes(a.extension)?0:1;
+   const bi=imageTypes.includes(b.extension)?0:1;
+   return ai-bi || a.name.localeCompare(b.name);
+  });
+ }
+
+ $("status").textContent=`Exibindo ${Math.min(filtered.length,300)} de ${filtered.length} resultados`;
+ $("grid").replaceChildren();
+
+ filtered.slice(0,300).forEach(a=>{
+  const card=document.createElement("div");
+  card.className="item"; card.addEventListener("click",()=>openDetails(a));
+  const preview=document.createElement("div");
+  preview.className="preview";
+
+  if(imageTypes.includes(a.extension)){
+   const img=document.createElement("img");
+   img.loading="lazy";
+   img.src=assetUrl(a.path);
+   img.alt=a.name;
+   img.onerror=()=>{preview.textContent="Prévia indisponível"};
+   preview.appendChild(img);
+  }else{
+   const label=document.createElement("div");
+   label.className="noimage";
+   label.textContent=a.extension.toUpperCase()+" • Sem prévia";
+   preview.appendChild(label);
+  }
+
+  const info=document.createElement("div");
+  info.className="info";
+  const name=document.createElement("div");
+  name.className="name";
+  name.textContent=a.name;
+  const meta=document.createElement("div");
+  meta.className="meta";
+  meta.textContent=`${a.extension} • ${(a.size_bytes/1024).toFixed(1)} KB`+
+   (a.width?` • ${a.width} × ${a.height}`:"");
+  info.append(name,meta);
+  card.append(preview,info);
+  $("grid").appendChild(card);
+ });
+}
+
+$("search").addEventListener("input",render);
+$("format").addEventListener("change",render);
+$("category").addEventListener("change",render);
+
+fetch("/reports/asset_catalog.json")
+.then(r=>{if(!r.ok)throw Error("Catálogo não encontrado");return r.json()})
+.then(data=>{
+ assets=data;
+ $("total").textContent=data.length;
+ $("images").textContent=data.filter(a=>imageTypes.includes(a.extension)).length;
+ $("swf").textContent=data.filter(a=>a.extension===".swf").length;
+ $("audio").textContent=data.filter(a=>a.extension===".mp3").length;
+ render();
+})
+.catch(e=>$("status").textContent="Erro ao carregar: "+e.message);
+function openDetails(a){
+ const modal=document.getElementById("detailModal");
+ const img=document.getElementById("detailImage");
+ const isImage=[".jpg",".jpeg",".png"].includes(a.extension);
+
+ img.style.display=isImage?"block":"none";
+ img.src=isImage?assetUrl(a.path):"";
+ img.alt=a.name;
+
+ document.getElementById("detailName").textContent=a.name;
+
+ const details=[
+  "Formato: "+a.extension,
+  "Tamanho: "+(a.size_bytes/1024).toFixed(2)+" KB",
+  "Resolução: "+(a.width&&a.height?a.width+" × "+a.height:"Não disponível"),
+  "Categoria: "+a.category,
+  "Caminho: "+a.path
+ ];
+
+ document.getElementById("detailMeta").replaceChildren();
+ details.forEach(line=>{
+  const div=document.createElement("div");
+  div.textContent=line;
+  document.getElementById("detailMeta").appendChild(div);
+ });
+
+ document.getElementById("copyPath").onclick=async()=>{
+  try{
+   await navigator.clipboard.writeText(a.path);
+   document.getElementById("copyPath").textContent="Caminho copiado!";
+  }catch(e){
+   prompt("Copie o caminho:",a.path);
+  }
+ };
+
+ modal.classList.add("open");
+}
+
+document.getElementById("closeModal").addEventListener("click",()=>{
+ document.getElementById("detailModal").classList.remove("open");
+});
+
+document.getElementById("detailModal").addEventListener("click",e=>{
+ if(e.target.id==="detailModal")e.target.classList.remove("open");
+});
+
+document.addEventListener("keydown",e=>{
+ if(e.key==="Escape")document.getElementById("detailModal").classList.remove("open");
+});
+</script>
+<div class="modal" id="detailModal">
+ <div class="modal-box">
+  <img id="detailImage" class="modal-image" alt="">
+  <div class="modal-title" id="detailName"></div>
+  <div class="modal-meta" id="detailMeta"></div>
+  <div class="modal-actions">
+   <button id="copyPath">Copiar caminho</button>
+   <button class="close" id="closeModal">Fechar</button>
+  </div>
+ </div>
+</div>
+<script>
+(function(){
+ const closeButton=document.getElementById("closeModal");
+ const modal=document.getElementById("detailModal");
+
+ if(closeButton && modal){
+  closeButton.addEventListener("click",function(){
+   modal.classList.remove("open");
+  });
+ }
+
+ if(modal){
+  modal.addEventListener("click",function(event){
+   if(event.target===modal){
+    modal.classList.remove("open");
+   }
+  });
+ }
+
+ const copyButton=document.getElementById("copyPath");
+
+ if(copyButton){
+  copyButton.addEventListener("click",async function(){
+   const lines=document.querySelectorAll("#detailMeta div");
+   const pathLine=Array.from(lines).find(x=>x.textContent.startsWith("Caminho:"));
+
+   if(!pathLine)return;
+
+   const filePath=pathLine.textContent.substring("Caminho:".length).trim();
+
+   try{
+    await navigator.clipboard.writeText(filePath);
+    copyButton.textContent="Caminho copiado!";
+   }catch(error){
+    window.prompt("Copie o caminho:",filePath);
+   }
+  });
+ }
+})();
+</script>
+</body>
+</html>
